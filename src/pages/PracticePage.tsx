@@ -1,0 +1,803 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Play, RotateCcw, Shuffle, Zap } from 'lucide-react';
+import type { Difficulty, QuestionType, SessionItemResult, SRSRating } from '../types';
+import { useApp } from '../store/AppContext';
+import { generateId, shuffleArray } from '../lib/utils';
+import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
+import { QuestionCard } from '../components/practice/QuestionCard';
+
+interface AttemptSnapshot {
+  selected: string[];
+  submitted: boolean;
+  isCorrect?: boolean;
+  revealed: boolean;
+  autoRemovedHint?: boolean;
+}
+
+export const PracticePage: React.FC = () => {
+  const {
+    questions,
+    progressMap,
+    subjects,
+    allTags,
+    settings,
+    launchIntent,
+    clearLaunchIntent,
+    recordAnswer,
+    gradeSRS,
+    toggleBookmark,
+    setWrongBookStatus,
+    updateNote,
+    openEditQuestionEditor,
+    saveSessionRecord,
+    setActiveView,
+    askGemini,
+    geminiContext,
+    reportActiveQuestion,
+    updateSettings,
+    notify,
+  } = useApp();
+
+  // Config filters
+  const [subject, setSubject] = useState('all');
+  const [tag, setTag] = useState('all');
+  const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
+  const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'todo' | 'wrong' | 'bookmarked'>('all');
+  const [order, setOrder] = useState<'sequential' | 'random' | 'unattempted'>('sequential');
+  const [limit, setLimit] = useState<number>(0); // 0 = all
+
+  // Session state
+  const [active, setActive] = useState(false);
+  const [sessionTitle, setSessionTitle] = useState('专项刷题');
+  const [sessionMode, setSessionMode] = useState<'practice' | 'wrong'>('practice');
+  const [queueIds, setQueueIds] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [snapshots, setSnapshots] = useState<Record<string, AttemptSnapshot>>({});
+  const [noteExpanded, setNoteExpanded] = useState(false);
+  const startedAtRef = useRef<number>(Date.now());
+  const questionStartRef = useRef<number>(Date.now());
+  const autoNextTimerRef = useRef<number | null>(null);
+
+  const clearAutoNextTimer = useCallback(() => {
+    if (autoNextTimerRef.current !== null) {
+      window.clearTimeout(autoNextTimerRef.current);
+      autoNextTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearAutoNextTimer();
+  }, [clearAutoNextTimer]);
+
+  useEffect(() => {
+    if (geminiContext) clearAutoNextTimer();
+  }, [geminiContext, clearAutoNextTimer]);
+
+  const candidateQuestions = useMemo(() => {
+    return questions.filter((q) => {
+      if (subject !== 'all' && q.subject !== subject) return false;
+      if (tag !== 'all' && !q.tags.includes(tag)) return false;
+      if (typeFilter !== 'all' && q.type !== typeFilter) return false;
+      if (diffFilter !== 'all' && q.difficulty !== diffFilter) return false;
+      const prog = progressMap[q.id];
+      if (statusFilter === 'todo' && prog && prog.attempts > 0) return false;
+      if (statusFilter === 'wrong' && !prog?.inWrongBook) return false;
+      if (statusFilter === 'bookmarked' && !prog?.bookmarked) return false;
+      return true;
+    });
+  }, [questions, progressMap, subject, tag, typeFilter, diffFilter, statusFilter]);
+
+  const startSessionWithIds = useCallback(
+    (ids: string[], title: string, mode: 'practice' | 'wrong' = 'practice') => {
+      if (ids.length === 0) {
+        notify('当前筛选条件下没有题目', 'warning');
+        return;
+      }
+      clearAutoNextTimer();
+      setQueueIds(ids);
+      setIndex(0);
+      setSnapshots({});
+      setSessionTitle(title);
+      setSessionMode(mode);
+      setNoteExpanded(false);
+      startedAtRef.current = Date.now();
+      questionStartRef.current = Date.now();
+      setActive(true);
+    },
+    [notify, clearAutoNextTimer],
+  );
+
+  // Handle cross-page launch intent (from Dashboard weak tags, Wrong Book, Bank, Search)
+  useEffect(() => {
+    if (!launchIntent || launchIntent.target !== 'practice') return;
+    const intent = launchIntent;
+    clearLaunchIntent();
+
+    if (intent.fastMode === true) {
+      updateSettings({ fastPracticeMode: true });
+    }
+
+    let list = questions;
+    if (intent.questionIds && intent.questionIds.length > 0) {
+      const idOrder = intent.questionIds;
+      const available = new Set(questions.map((q) => q.id));
+      const ids = idOrder.filter((id) => available.has(id));
+      startSessionWithIds(
+        ids,
+        intent.label || '定向练习',
+        intent.onlyWrong ? 'wrong' : 'practice',
+      );
+      return;
+    }
+
+    if (intent.subject) {
+      setSubject(intent.subject);
+      list = list.filter((q) => q.subject === intent.subject);
+    }
+    if (intent.tag) {
+      setTag(intent.tag);
+      list = list.filter((q) => q.tags.includes(intent.tag!));
+    }
+    if (intent.onlyWrong) {
+      setStatusFilter('wrong');
+      list = list.filter((q) => progressMap[q.id]?.inWrongBook);
+    }
+    if (intent.onlyBookmarked) {
+      setStatusFilter('bookmarked');
+      list = list.filter((q) => progressMap[q.id]?.bookmarked);
+    }
+    if (intent.order) setOrder(intent.order);
+
+    let ordered = list.slice();
+    if (intent.order === 'random') {
+      ordered = shuffleArray(ordered);
+    } else if (intent.order === 'unattempted') {
+      ordered.sort((a, b) => (progressMap[a.id]?.attempts ?? 0) - (progressMap[b.id]?.attempts ?? 0));
+    }
+
+    if (intent.autoStart) {
+      startSessionWithIds(
+        ordered.map((q) => q.id),
+        intent.label || (intent.tag ? `专项：${intent.tag}` : intent.subject || '顺序刷题'),
+        intent.onlyWrong ? 'wrong' : 'practice',
+      );
+    }
+  }, [launchIntent, clearLaunchIntent, questions, progressMap, startSessionWithIds, updateSettings]);
+
+  const handleStartFromConfig = () => {
+    let ordered = candidateQuestions.slice();
+    if (order === 'random') {
+      ordered = shuffleArray(ordered);
+    } else if (order === 'unattempted') {
+      ordered.sort((a, b) => (progressMap[a.id]?.attempts ?? 0) - (progressMap[b.id]?.attempts ?? 0));
+    }
+    if (limit > 0) ordered = ordered.slice(0, limit);
+    const titleParts = [
+      subject !== 'all' ? subject : '全科',
+      tag !== 'all' ? `#${tag}` : '',
+      statusFilter === 'wrong' ? '错题' : statusFilter === 'bookmarked' ? '收藏' : '',
+    ].filter(Boolean);
+    startSessionWithIds(
+      ordered.map((q) => q.id),
+      titleParts.join(' · ') || '综合刷题',
+      statusFilter === 'wrong' ? 'wrong' : 'practice',
+    );
+  };
+
+  const sessionQuestions = useMemo(
+    () =>
+      queueIds
+        .map((id) => questions.find((q) => q.id === id))
+        .filter((q): q is NonNullable<typeof q> => Boolean(q)),
+    [queueIds, questions],
+  );
+
+  const currentQuestion = sessionQuestions[index];
+  const currentSnap: AttemptSnapshot = currentQuestion
+    ? (snapshots[currentQuestion.id] ?? { selected: [], submitted: false, revealed: false })
+    : { selected: [], submitted: false, revealed: false };
+
+  // Auto-sync active question to local Antigravity workspace file
+  useEffect(() => {
+    if (!active || !currentQuestion) return;
+    void reportActiveQuestion({
+      question: currentQuestion,
+      mode: sessionMode,
+      userAnswer: currentSnap.selected.length > 0 ? currentSnap.selected : undefined,
+      submitted: currentSnap.submitted,
+      revealed: currentSnap.revealed,
+      includeAnswer: currentSnap.submitted || currentSnap.revealed,
+      defaultPreset: currentSnap.submitted && !currentSnap.isCorrect ? 'mistake' : 'explain',
+    });
+  }, [
+    active,
+    currentQuestion,
+    sessionMode,
+    currentSnap.selected,
+    currentSnap.submitted,
+    currentSnap.revealed,
+    currentSnap.isCorrect,
+    reportActiveQuestion,
+  ]);
+
+  const handleJump = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx < 0 || nextIdx >= sessionQuestions.length) return;
+      clearAutoNextTimer();
+      setIndex(nextIdx);
+      questionStartRef.current = Date.now();
+    },
+    [sessionQuestions.length, clearAutoNextTimer],
+  );
+
+  const scheduleAutoNextIfCorrect = useCallback(
+    (isCorrect: boolean, currentIdx: number) => {
+      clearAutoNextTimer();
+      if (
+        settings.fastPracticeMode &&
+        settings.fastAutoNextOnCorrect &&
+        isCorrect &&
+        currentIdx < sessionQuestions.length - 1
+      ) {
+        autoNextTimerRef.current = window.setTimeout(() => {
+          autoNextTimerRef.current = null;
+          setIndex((cur) => (cur === currentIdx ? currentIdx + 1 : cur));
+          questionStartRef.current = Date.now();
+        }, 450);
+      }
+    },
+    [
+      clearAutoNextTimer,
+      settings.fastPracticeMode,
+      settings.fastAutoNextOnCorrect,
+      sessionQuestions.length,
+    ],
+  );
+
+  const handleSelectOption = useCallback(
+    (key: string) => {
+      if (!currentQuestion || currentSnap.submitted || currentSnap.revealed) return;
+
+      // Fast Drill Mode: single-choice & boolean submit immediately on tap/key
+      if (
+        settings.fastPracticeMode &&
+        (currentQuestion.type === 'single' || currentQuestion.type === 'boolean')
+      ) {
+        const elapsedSec = Math.max(
+          1,
+          Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)),
+        );
+        const res = recordAnswer(currentQuestion.id, [key], { studySeconds: elapsedSec });
+        setSnapshots((prev) => ({
+          ...prev,
+          [currentQuestion.id]: {
+            selected: [key],
+            submitted: true,
+            isCorrect: res.isCorrect,
+            revealed: true,
+            autoRemovedHint: res.autoRemovedFromWrong,
+          },
+        }));
+        scheduleAutoNextIfCorrect(res.isCorrect, index);
+        return;
+      }
+
+      setSnapshots((prev) => {
+        const cur = prev[currentQuestion.id] ?? { selected: [], submitted: false, revealed: false };
+        let nextSel: string[];
+        if (currentQuestion.type === 'single' || currentQuestion.type === 'boolean') {
+          nextSel = [key];
+        } else {
+          nextSel = cur.selected.includes(key)
+            ? cur.selected.filter((k) => k !== key)
+            : [...cur.selected, key].sort();
+        }
+        return { ...prev, [currentQuestion.id]: { ...cur, selected: nextSel } };
+      });
+    },
+    [
+      currentQuestion,
+      currentSnap.submitted,
+      currentSnap.revealed,
+      settings.fastPracticeMode,
+      recordAnswer,
+      scheduleAutoNextIfCorrect,
+      index,
+    ],
+  );
+
+  const handleSubmit = useCallback(() => {
+    if (!currentQuestion || currentSnap.submitted || currentSnap.selected.length === 0) return;
+    const elapsedSec = Math.max(1, Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)));
+    const res = recordAnswer(currentQuestion.id, currentSnap.selected, { studySeconds: elapsedSec });
+    setSnapshots((prev) => ({
+      ...prev,
+      [currentQuestion.id]: {
+        ...currentSnap,
+        submitted: true,
+        isCorrect: res.isCorrect,
+        revealed: true,
+        autoRemovedHint: res.autoRemovedFromWrong,
+      },
+    }));
+    scheduleAutoNextIfCorrect(res.isCorrect, index);
+  }, [currentQuestion, currentSnap, recordAnswer, scheduleAutoNextIfCorrect, index]);
+
+  const handleFinishSession = async () => {
+    clearAutoNextTimer();
+    const items: SessionItemResult[] = sessionQuestions.map((q) => {
+      const snap = snapshots[q.id];
+      return {
+        questionId: q.id,
+        userAnswer: snap?.selected ?? [],
+        isCorrect: Boolean(snap?.isCorrect),
+      };
+    });
+    const answered = items.filter((i) => i.userAnswer.length > 0 && snapshots[i.questionId]?.submitted);
+    const correct = answered.filter((i) => i.isCorrect).length;
+    if (answered.length > 0) {
+      await saveSessionRecord({
+        id: generateId('rec'),
+        mode: sessionMode,
+        title: sessionTitle,
+        startedAt: startedAtRef.current,
+        finishedAt: Date.now(),
+        durationSec: Math.round((Date.now() - startedAtRef.current) / 1000),
+        totalQuestions: sessionQuestions.length,
+        answeredCount: answered.length,
+        correctCount: correct,
+        items,
+      });
+      notify(`已保存练习记录：答对 ${correct} / ${answered.length} 题`, 'success');
+    }
+    setActive(false);
+  };
+
+  // Keyboard shortcuts during active practice
+  useEffect(() => {
+    if (!active || !currentQuestion || !settings.shortcutsEnabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k >= '1' && k <= '6') {
+        const opt = currentQuestion.options[Number(k) - 1];
+        if (opt && !currentSnap.submitted && !currentSnap.revealed) {
+          e.preventDefault();
+          handleSelectOption(opt.key);
+        }
+      } else if (['a', 'b', 'c', 'd', 'e', 'f'].includes(k)) {
+        const upper = k.toUpperCase();
+        if (
+          currentQuestion.options.some((o) => o.key === upper) &&
+          !currentSnap.submitted &&
+          !currentSnap.revealed
+        ) {
+          e.preventDefault();
+          handleSelectOption(upper);
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!currentSnap.submitted && currentSnap.selected.length > 0) {
+          handleSubmit();
+        } else if (currentSnap.submitted && index < sessionQuestions.length - 1) {
+          handleJump(index + 1);
+        }
+      } else if (e.key === 'ArrowRight' || k === 'j') {
+        e.preventDefault();
+        handleJump(index + 1);
+      } else if (e.key === 'ArrowLeft' || k === 'k') {
+        e.preventDefault();
+        handleJump(index - 1);
+      } else if (k === 'f') {
+        e.preventDefault();
+        toggleBookmark(currentQuestion.id);
+      } else if (k === 'w') {
+        e.preventDefault();
+        const inWrong = Boolean(progressMap[currentQuestion.id]?.inWrongBook);
+        setWrongBookStatus(currentQuestion.id, !inWrong);
+      } else if (k === 'n') {
+        e.preventDefault();
+        setNoteExpanded((v) => !v);
+      } else if (k === 'g' && !geminiContext) {
+        e.preventDefault();
+        askGemini({
+          question: currentQuestion,
+          userAnswer: currentSnap.submitted ? currentSnap.selected : undefined,
+          includeAnswer: currentSnap.submitted || currentSnap.revealed,
+          defaultPreset: currentSnap.submitted && !currentSnap.isCorrect ? 'mistake' : 'explain',
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    active,
+    currentQuestion,
+    currentSnap,
+    index,
+    sessionQuestions.length,
+    settings.shortcutsEnabled,
+    handleSelectOption,
+    handleSubmit,
+    handleJump,
+    toggleBookmark,
+    setWrongBookStatus,
+    progressMap,
+    askGemini,
+    geminiContext,
+  ]);
+
+  if (!active) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <div>
+          <h1 className="text-lg font-bold">顺序 / 专项 / 随机刷题</h1>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            选择练习范围后进入高密度沉浸刷题工作区，支持快捷键与实时解析反馈
+          </p>
+        </div>
+
+        <div className="db-card space-y-4 p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                科目范围
+              </label>
+              <select value={subject} onChange={(e) => setSubject(e.target.value)} className="db-input w-full px-3 py-2 text-xs">
+                <option value="all">全部科目</option>
+                {subjects.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                知识点标签
+              </label>
+              <select value={tag} onChange={(e) => setTag(e.target.value)} className="db-input w-full px-3 py-2 text-xs">
+                <option value="all">全部标签</option>
+                {allTags.map((t) => (
+                  <option key={t} value={t}>#{t}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                题型
+              </label>
+              <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as QuestionType | 'all')} className="db-input w-full px-3 py-2 text-xs">
+                <option value="all">全部题型</option>
+                <option value="single">单选题</option>
+                <option value="multiple">多选题</option>
+                <option value="boolean">判断题</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                难度
+              </label>
+              <select value={diffFilter} onChange={(e) => setDiffFilter(e.target.value as Difficulty | 'all')} className="db-input w-full px-3 py-2 text-xs">
+                <option value="all">全部难度</option>
+                <option value="easy">简单</option>
+                <option value="medium">中等</option>
+                <option value="hard">困难</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                题目状态
+              </label>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="db-input w-full px-3 py-2 text-xs">
+                <option value="all">全部题目</option>
+                <option value="todo">仅未刷题目</option>
+                <option value="wrong">仅错题本题目</option>
+                <option value="bookmarked">仅收藏题目</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                出题顺序
+              </label>
+              <select value={order} onChange={(e) => setOrder(e.target.value as typeof order)} className="db-input w-full px-3 py-2 text-xs">
+                <option value="sequential">按顺序刷题</option>
+                <option value="random">随机抽题打乱</option>
+                <option value="unattempted">未做/少做优先</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+              本次题量上限
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {[0, 10, 20, 30, 50].map((num) => (
+                <button
+                  key={num}
+                  type="button"
+                  onClick={() => setLimit(num)}
+                  className="rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
+                  style={{
+                    borderColor: limit === num ? 'var(--accent)' : 'var(--border)',
+                    background: limit === num ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                    color: limit === num ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {num === 0 ? '全部' : `${num} 题`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Fast Drill Mode Options */}
+          <div
+            className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border px-3.5 py-2.5 text-xs"
+            style={{
+              borderColor: settings.fastPracticeMode ? 'rgba(255, 161, 22, 0.45)' : 'var(--border)',
+              background: settings.fastPracticeMode ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+            }}
+          >
+            <label className="flex cursor-pointer items-center gap-2 font-medium" style={{ color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-primary)' }}>
+              <input
+                type="checkbox"
+                checked={settings.fastPracticeMode}
+                onChange={(e) => {
+                  clearAutoNextTimer();
+                  updateSettings({ fastPracticeMode: e.target.checked });
+                }}
+                className="accent-[#ffa116]"
+              />
+              <Zap size={13} />
+              快刷模式（单选/判断点选即判分，无需确认）
+            </label>
+            <label
+              className="flex cursor-pointer items-center gap-2"
+              style={{ color: settings.fastPracticeMode ? 'var(--text-secondary)' : 'var(--text-muted)' }}
+            >
+              <input
+                type="checkbox"
+                disabled={!settings.fastPracticeMode}
+                checked={settings.fastAutoNextOnCorrect}
+                onChange={(e) => {
+                  clearAutoNextTimer();
+                  updateSettings({ fastAutoNextOnCorrect: e.target.checked });
+                }}
+                className="accent-[#ffa116]"
+              />
+              答对自动跳下一题（答错停留看解析）
+            </label>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              匹配题目：
+              <strong className="mx-1 font-mono-code text-base" style={{ color: 'var(--accent)' }}>
+                {candidateQuestions.length}
+              </strong>
+              道{limit > 0 && candidateQuestions.length > limit ? `（抽取 ${limit} 道）` : ''}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={candidateQuestions.length === 0}
+                onClick={() => {
+                  updateSettings({ fastPracticeMode: true });
+                  handleStartFromConfig();
+                }}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                style={{ borderColor: 'rgba(255, 161, 22, 0.5)', color: 'var(--accent)' }}
+              >
+                <Zap size={14} /> 快刷模式
+              </button>
+              <button
+                type="button"
+                disabled={candidateQuestions.length === 0}
+                onClick={() => {
+                  const ids = shuffleArray(candidateQuestions.map((q) => q.id));
+                  startSessionWithIds(limit > 0 ? ids.slice(0, limit) : ids, '随机抽题练习');
+                }}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <Shuffle size={14} /> 随机速刷
+              </button>
+              <button
+                type="button"
+                disabled={candidateQuestions.length === 0}
+                onClick={handleStartFromConfig}
+                className="db-btn-primary flex items-center gap-1.5 px-5 py-2 text-xs"
+              >
+                <Play size={14} /> 开始刷题
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Compute live session stats
+  const sheetItems: SheetItem[] = sessionQuestions.map((q) => {
+    const snap = snapshots[q.id];
+    let state: SheetItem['state'] = 'unanswered';
+    if (snap?.submitted) state = snap.isCorrect ? 'correct' : 'wrong';
+    return { id: q.id, state };
+  });
+  const submittedCount = sessionQuestions.filter((q) => snapshots[q.id]?.submitted).length;
+  const correctCount = sessionQuestions.filter((q) => snapshots[q.id]?.isCorrect).length;
+  const accPct = submittedCount > 0 ? Math.round((correctCount / submittedCount) * 100) : 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Top Session Bar */}
+      <div className="db-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {sessionTitle}
+          </span>
+          <span className="font-mono-code" style={{ color: 'var(--text-secondary)' }}>
+            已答 {submittedCount}/{sessionQuestions.length}
+          </span>
+          <span className="font-mono-code" style={{ color: accPct >= 70 ? 'var(--success)' : submittedCount > 0 ? 'var(--hard)' : 'var(--text-muted)' }}>
+            正确率 {submittedCount > 0 ? `${accPct}%` : '--'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              clearAutoNextTimer();
+              const next = !settings.fastPracticeMode;
+              updateSettings({ fastPracticeMode: next });
+              notify(
+                next ? '已开启快刷模式：单选/判断点选即判分' : '已关闭快刷模式',
+                'info',
+              );
+            }}
+            className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors"
+            style={{
+              borderColor: settings.fastPracticeMode ? 'var(--accent)' : 'var(--border)',
+              background: settings.fastPracticeMode ? 'var(--accent-soft)' : 'transparent',
+              color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+            title="开启后单选/判断按下答案即刻判分，无需点击确认"
+          >
+            <Zap size={12} /> 快刷
+          </button>
+          {settings.fastPracticeMode && (
+            <button
+              type="button"
+              onClick={() => {
+                clearAutoNextTimer();
+                const next = !settings.fastAutoNextOnCorrect;
+                updateSettings({ fastAutoNextOnCorrect: next });
+              }}
+              className="rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+              style={{
+                borderColor: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--border)',
+                background: settings.fastAutoNextOnCorrect ? 'var(--success-soft)' : 'transparent',
+                color: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--text-muted)',
+              }}
+              title="答对后 0.45 秒自动跳下一题，答错停留看解析"
+            >
+              {settings.fastAutoNextOnCorrect ? '答对自动跳题' : '手动切题'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              clearAutoNextTimer();
+              setSnapshots({});
+              setIndex(0);
+              startedAtRef.current = Date.now();
+              notify('已重置本轮进度', 'info');
+            }}
+            className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
+          >
+            <RotateCcw size={13} /> 重置
+          </button>
+          <button
+            type="button"
+            onClick={handleFinishSession}
+            className="db-btn-primary flex items-center gap-1 px-3 py-1 text-xs"
+          >
+            <CheckCircle2 size={13} /> 结束并保存
+          </button>
+        </div>
+      </div>
+
+      {/* Main Split Workspace */}
+      {currentQuestion ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
+          <QuestionCard
+            question={currentQuestion}
+            progress={progressMap[currentQuestion.id]}
+            index={index}
+            total={sessionQuestions.length}
+            mode="practice"
+            selectedAnswer={currentSnap.selected}
+            submitted={currentSnap.submitted}
+            revealed={currentSnap.revealed}
+            autoRemovedHint={currentSnap.autoRemovedHint}
+            fastMode={settings.fastPracticeMode}
+            noteExpanded={noteExpanded}
+            onToggleNote={() => setNoteExpanded((v) => !v)}
+            onSelectOption={handleSelectOption}
+            onSubmit={handleSubmit}
+            onToggleReveal={() =>
+              setSnapshots((prev) => ({
+                ...prev,
+                [currentQuestion.id]: { ...currentSnap, revealed: !currentSnap.revealed },
+              }))
+            }
+            onToggleBookmark={() => toggleBookmark(currentQuestion.id)}
+            onToggleWrongBook={() => {
+              const cur = Boolean(progressMap[currentQuestion.id]?.inWrongBook);
+              setWrongBookStatus(currentQuestion.id, !cur);
+              notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
+            }}
+            onEditQuestion={() => openEditQuestionEditor(currentQuestion)}
+            onSaveNote={(note) => {
+              updateNote(currentQuestion.id, note);
+              notify('笔记已保存', 'success');
+            }}
+            onGradeSRS={(rating: SRSRating) => {
+              gradeSRS(currentQuestion.id, rating, false);
+              notify('已安排间隔复习时间', 'success');
+            }}
+            onAskGemini={() =>
+              askGemini({
+                question: currentQuestion,
+                userAnswer: currentSnap.submitted ? currentSnap.selected : undefined,
+                includeAnswer: currentSnap.submitted || currentSnap.revealed,
+                defaultPreset:
+                  currentSnap.submitted && !currentSnap.isCorrect ? 'mistake' : 'explain',
+              })
+            }
+            onPrev={() => handleJump(index - 1)}
+            onNext={() => handleJump(index + 1)}
+          />
+
+          <div className="lg:sticky lg:top-[70px] lg:self-start">
+            <AnswerSheet
+              items={sheetItems}
+              currentIndex={index}
+              onJump={handleJump}
+              subtitle={`${submittedCount}/${sessionQuestions.length}`}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="db-card py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+          题目已被删除或为空。
+          <button
+            type="button"
+            onClick={() => {
+              setActive(false);
+              setActiveView('bank');
+            }}
+            className="ml-2 underline"
+            style={{ color: 'var(--accent)' }}
+          >
+            返回题库
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

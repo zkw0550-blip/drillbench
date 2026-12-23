@@ -1,0 +1,963 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AppSettings,
+  AppView,
+  BackupPayload,
+  DailyActivity,
+  Difficulty,
+  PracticeLaunchIntent,
+  Question,
+  QuestionProgress,
+  SessionRecord,
+  SRSRating,
+} from '../types';
+import {
+  clearAllData as dbClearAllData,
+  deleteQuestions as dbDeleteQuestions,
+  deleteRecord as dbDeleteRecord,
+  INITIALIZED_STORAGE_KEY,
+  loadAllData,
+  loadSettings,
+  putDailyLog,
+  putProgress,
+  putProgressBatch,
+  putQuestions,
+  putRecord,
+  replaceAllData,
+  saveSettings,
+} from '../lib/db';
+import { evaluateAnswer } from '../lib/scoring';
+import { applySRSRating, createInitialSRS, getDueQuestionIds } from '../lib/srs';
+import { buildSampleQuestions } from '../lib/sampleData';
+import {
+  buildGeminiPrompt,
+  copyAndOpenGeminiWeb,
+  type GeminiQuestionContext,
+} from '../lib/gemini';
+import {
+  fetchSyncInfo,
+  pullBankSnapshot,
+  pushBankSnapshot,
+  syncCurrentQuestionToServer,
+  type SyncServerInfo,
+} from '../lib/antigravitySync';
+import { formatDateKey, generateId, normalizeStemFingerprint, triggerDownload } from '../lib/utils';
+
+export interface ToastMessage {
+  id: string;
+  text: string;
+  tone: 'success' | 'info' | 'warning' | 'error';
+}
+
+interface RecordAnswerOptions {
+  studySeconds?: number;
+  skipAutoWrongBook?: boolean;
+  autoEnrollSRSOnWrong?: boolean;
+}
+
+interface AppContextValue {
+  ready: boolean;
+  questions: Question[];
+  progressMap: Record<string, QuestionProgress>;
+  records: SessionRecord[];
+  dailyLogs: Record<string, DailyActivity>;
+  settings: AppSettings;
+  activeView: AppView;
+  setActiveView: (view: AppView) => void;
+  launchIntent: PracticeLaunchIntent | null;
+  launchSession: (intent: Omit<PracticeLaunchIntent, 'id'>) => void;
+  clearLaunchIntent: () => void;
+
+  // Derived quick counts
+  subjects: string[];
+  allTags: string[];
+  dueQuestionIds: string[];
+  wrongCount: number;
+  favoriteCount: number;
+  todayActivity: DailyActivity;
+  demoCount: number;
+
+  // Modals
+  importOpen: boolean;
+  setImportOpen: (open: boolean) => void;
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  syncModalOpen: boolean;
+  setSyncModalOpen: (open: boolean) => void;
+  editingQuestion: Question | null;
+  editorOpen: boolean;
+  openNewQuestionEditor: () => void;
+  openEditQuestionEditor: (q: Question) => void;
+  closeQuestionEditor: () => void;
+  geminiContext: GeminiQuestionContext | null;
+  askGemini: (ctx: GeminiQuestionContext) => void;
+  closeGemini: () => void;
+
+  // LAN / Antigravity Live Sync
+  syncInfo: SyncServerInfo | null;
+  syncConnected: boolean;
+  lastSyncedAt: number | null;
+  lastSyncedQuestionId: string | null;
+  refreshSyncInfo: () => Promise<SyncServerInfo | null>;
+  reportActiveQuestion: (
+    ctx: GeminiQuestionContext & {
+      mode: string;
+      submitted?: boolean;
+      revealed?: boolean;
+      immediate?: boolean;
+    },
+  ) => Promise<boolean>;
+  pushBankToServer: () => Promise<boolean>;
+  pullBankFromServer: () => Promise<boolean>;
+
+  // Toasts
+  toasts: ToastMessage[];
+  notify: (text: string, tone?: ToastMessage['tone']) => void;
+  dismissToast: (id: string) => void;
+
+  // Data Mutations
+  addQuestions: (
+    newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
+    deduplicate?: boolean,
+  ) => Promise<{ added: number; skipped: number }>;
+  updateQuestion: (q: Question) => Promise<void>;
+  deleteQuestions: (ids: string[]) => Promise<void>;
+  batchUpdateQuestions: (
+    ids: string[],
+    patch: { subject?: string; chapter?: string; difficulty?: Difficulty; addTags?: string[] },
+  ) => Promise<void>;
+  recordAnswer: (
+    questionId: string,
+    userAnswer: string[],
+    opts?: RecordAnswerOptions,
+  ) => { isCorrect: boolean; autoRemovedFromWrong: boolean };
+  logStudySeconds: (seconds: number) => void;
+  gradeSRS: (questionId: string, rating: SRSRating, countAttempt?: boolean) => void;
+  toggleBookmark: (questionId: string) => void;
+  setWrongBookStatus: (questionId: string, inWrongBook: boolean) => void;
+  updateNote: (questionId: string, note: string) => void;
+  enrollInSRS: (questionIds: string[]) => Promise<number>;
+  saveSessionRecord: (record: SessionRecord) => Promise<void>;
+  deleteSessionRecord: (id: string) => Promise<void>;
+
+  // Settings & Maintenance
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  toggleTheme: () => void;
+  clearDemoQuestions: () => Promise<void>;
+  restoreDemoQuestions: () => Promise<number>;
+  exportFullBackup: () => void;
+  importFullBackup: (jsonText: string) => Promise<void>;
+  resetAllData: () => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function emptyProgress(questionId: string): QuestionProgress {
+  return {
+    questionId,
+    attempts: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    consecutiveCorrect: 0,
+    inWrongBook: false,
+    bookmarked: false,
+    note: '',
+  };
+}
+
+const VALID_VIEWS = new Set<AppView>([
+  'dashboard',
+  'bank',
+  'practice',
+  'exam',
+  'review',
+  'recite',
+  'wrong',
+  'favorites',
+  'history',
+]);
+
+function readViewFromHash(): AppView {
+  if (typeof window === 'undefined') return 'dashboard';
+  const raw = window.location.hash.replace(/^#\/?/, '').trim() as AppView;
+  return VALID_VIEWS.has(raw) ? raw : 'dashboard';
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [ready, setReady] = useState(false);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [progressMap, setProgressMap] = useState<Record<string, QuestionProgress>>({});
+  const [records, setRecords] = useState<SessionRecord[]>([]);
+  const [dailyLogs, setDailyLogs] = useState<Record<string, DailyActivity>>({});
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+
+  const [activeView, setActiveViewState] = useState<AppView>(() => readViewFromHash());
+
+  const setActiveView = useCallback((view: AppView) => {
+    setActiveViewState(view);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/${view}`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveViewState(readViewFromHash());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  const [launchIntent, setLaunchIntent] = useState<PracticeLaunchIntent | null>(null);
+  const intentCounter = useRef(1);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [geminiContext, setGeminiContext] = useState<GeminiQuestionContext | null>(null);
+
+  const [syncInfo, setSyncInfo] = useState<SyncServerInfo | null>(null);
+  const [syncConnected, setSyncConnected] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [lastSyncedQuestionId, setLastSyncedQuestionId] = useState<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const syncConnectedRef = useRef(false);
+  syncConnectedRef.current = syncConnected;
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Mirror refs for synchronous reads inside callbacks
+  const questionsRef = useRef(questions);
+  const progressRef = useRef(progressMap);
+  const dailyRef = useRef(dailyLogs);
+  const settingsRef = useRef(settings);
+  questionsRef.current = questions;
+  progressRef.current = progressMap;
+  dailyRef.current = dailyLogs;
+  settingsRef.current = settings;
+
+  const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
+    const id = generateId('toast');
+    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Apply theme attribute
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.theme;
+  }, [settings.theme]);
+
+  // Initial load from IndexedDB + auto-seed demo questions on very first visit
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const loaded = await loadAllData();
+        let initialQuestions = loaded.questions;
+        const alreadyInit = localStorage.getItem(INITIALIZED_STORAGE_KEY) === '1';
+
+        if (!alreadyInit && initialQuestions.length === 0) {
+          const samples = buildSampleQuestions();
+          await putQuestions(samples);
+          localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+          initialQuestions = samples;
+        } else if (!alreadyInit) {
+          localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+        }
+
+        if (!active) return;
+        const pMap: Record<string, QuestionProgress> = {};
+        for (const p of loaded.progress) pMap[p.questionId] = p;
+        const dMap: Record<string, DailyActivity> = {};
+        for (const d of loaded.dailyLogs) dMap[d.date] = d;
+
+        setQuestions(initialQuestions);
+        setProgressMap(pMap);
+        setRecords(loaded.records);
+        setDailyLogs(dMap);
+      } catch (err) {
+        console.error('Failed to load IndexedDB:', err);
+        if (active) notify('本地数据库初始化失败，请检查浏览器隐私设置', 'error');
+      } finally {
+        if (active) setReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [notify]);
+
+  // Global keyboard shortcuts: Ctrl+K search, ? cheatsheet, Esc closes modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const launchSession = useCallback((intent: Omit<PracticeLaunchIntent, 'id'>) => {
+    const id = intentCounter.current++;
+    setLaunchIntent({ ...intent, id });
+    setActiveView(intent.target);
+  }, []);
+
+  const clearLaunchIntent = useCallback(() => {
+    setLaunchIntent(null);
+  }, []);
+
+  const openNewQuestionEditor = useCallback(() => {
+    setEditingQuestion(null);
+    setEditorOpen(true);
+  }, []);
+
+  const openEditQuestionEditor = useCallback((q: Question) => {
+    setEditingQuestion(q);
+    setEditorOpen(true);
+  }, []);
+
+  const closeQuestionEditor = useCallback(() => {
+    setEditorOpen(false);
+    setEditingQuestion(null);
+  }, []);
+
+  const askGemini = useCallback(
+    (ctx: GeminiQuestionContext) => {
+      if (settingsRef.current.geminiMode === 'web') {
+        const prompt = buildGeminiPrompt(ctx, ctx.defaultPreset ?? 'explain');
+        void copyAndOpenGeminiWeb(prompt).then(({ copied }) => {
+          if (copied) {
+            notify('已复制题目并打开 Gemini 网页版，粘贴 (Ctrl+V) 即可发送', 'success');
+          } else {
+            notify('已打开 Gemini 网页版，但自动复制失败，请手动复制题目', 'warning');
+          }
+        });
+        return;
+      }
+      setGeminiContext(ctx);
+    },
+    [notify],
+  );
+
+  const closeGemini = useCallback(() => {
+    setGeminiContext(null);
+  }, []);
+
+  const refreshSyncInfo = useCallback(async (): Promise<SyncServerInfo | null> => {
+    const info = await fetchSyncInfo();
+    setSyncInfo(info);
+    setSyncConnected(Boolean(info?.ok));
+    if (info?.currentQuestionSummary) {
+      setLastSyncedAt(info.currentQuestionSummary.updatedAt);
+      setLastSyncedQuestionId(info.currentQuestionSummary.id);
+    }
+    return info;
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refreshSyncInfo();
+  }, [ready, refreshSyncInfo]);
+
+  const reportActiveQuestion = useCallback(
+    async (
+      ctx: GeminiQuestionContext & {
+        mode: string;
+        submitted?: boolean;
+        revealed?: boolean;
+        immediate?: boolean;
+      },
+    ): Promise<boolean> => {
+      if (!ctx.immediate && !syncConnectedRef.current) return false;
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+
+      const sendNow = async (): Promise<boolean> => {
+        const prog = progressRef.current[ctx.question.id];
+        const formattedPrompt = buildGeminiPrompt(ctx, ctx.defaultPreset ?? 'explain');
+        const res = await syncCurrentQuestionToServer({
+          question: {
+            id: ctx.question.id,
+            type: ctx.question.type,
+            stem: ctx.question.stem,
+            options: ctx.question.options,
+            answer: ctx.question.answer,
+            explanation: ctx.question.explanation,
+            subject: ctx.question.subject,
+            chapter: ctx.question.chapter,
+            tags: ctx.question.tags,
+            difficulty: ctx.question.difficulty,
+          },
+          mode: ctx.mode,
+          userAnswer: ctx.userAnswer,
+          submitted: ctx.submitted,
+          revealed: ctx.revealed,
+          includeAnswer: ctx.includeAnswer,
+          preset: ctx.defaultPreset ?? 'explain',
+          formattedPrompt,
+          note: prog?.note || undefined,
+          wrongCount: prog?.wrongCount || undefined,
+        });
+        if (res.ok) {
+          setSyncConnected(true);
+          setLastSyncedAt(res.updatedAt ?? Date.now());
+          setLastSyncedQuestionId(ctx.question.id);
+          return true;
+        }
+        return false;
+      };
+
+      if (ctx.immediate) {
+        return sendNow();
+      }
+      return new Promise((resolve) => {
+        syncTimerRef.current = window.setTimeout(() => {
+          syncTimerRef.current = null;
+          void sendNow().then(resolve);
+        }, 300);
+      });
+    },
+    [],
+  );
+
+  const buildBackupPayload = useCallback((): BackupPayload => {
+    return {
+      version: 1,
+      exportedAt: Date.now(),
+      app: 'drillbench',
+      questions: questionsRef.current,
+      progress: Object.values(progressRef.current),
+      records,
+      dailyLogs: Object.values(dailyRef.current),
+      settings: { ...settingsRef.current, geminiApiKey: '' },
+    };
+  }, [records]);
+
+  const pushBankToServer = useCallback(async (): Promise<boolean> => {
+    const payload = buildBackupPayload();
+    const res = await pushBankSnapshot(payload);
+    if (!res.ok) {
+      notify('上传失败：未连接到本机同步服务', 'error');
+      return false;
+    }
+    notify(`已上传题库快照至电脑端（共 ${res.questionCount ?? payload.questions.length} 题）`, 'success');
+    await refreshSyncInfo();
+    return true;
+  }, [buildBackupPayload, notify, refreshSyncInfo]);
+
+  const pullBankFromServer = useCallback(async (): Promise<boolean> => {
+    const snapshot = await pullBankSnapshot();
+    if (!snapshot || !Array.isArray(snapshot.questions)) {
+      notify('本机服务器暂无已上传的题库快照', 'warning');
+      return false;
+    }
+    await replaceAllData(snapshot);
+    localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+    const pMap: Record<string, QuestionProgress> = {};
+    for (const p of snapshot.progress ?? []) pMap[p.questionId] = p;
+    const dMap: Record<string, DailyActivity> = {};
+    for (const d of snapshot.dailyLogs ?? []) dMap[d.date] = d;
+    setQuestions(snapshot.questions);
+    setProgressMap(pMap);
+    setRecords(snapshot.records ?? []);
+    setDailyLogs(dMap);
+    notify(`已拉取最新题库快照：共 ${snapshot.questions.length} 道题目`, 'success');
+    await refreshSyncInfo();
+    return true;
+  }, [notify, refreshSyncInfo]);
+
+  const addQuestions = useCallback(
+    async (
+      newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
+      deduplicate = true,
+    ): Promise<{ added: number; skipped: number }> => {
+      const existingPrints = new Set(
+        questionsRef.current.map((q) => normalizeStemFingerprint(q.stem)),
+      );
+      const now = Date.now();
+      const toInsert: Question[] = [];
+      let skipped = 0;
+
+      newQs.forEach((raw, idx) => {
+        const fp = normalizeStemFingerprint(raw.stem);
+        if (deduplicate && fp && existingPrints.has(fp)) {
+          skipped += 1;
+          return;
+        }
+        if (fp) existingPrints.add(fp);
+        toInsert.push({
+          ...raw,
+          id: generateId('q'),
+          createdAt: now + idx,
+          updatedAt: now + idx,
+        });
+      });
+
+      if (toInsert.length > 0) {
+        await putQuestions(toInsert);
+        setQuestions((prev) => [...prev, ...toInsert]);
+      }
+      return { added: toInsert.length, skipped };
+    },
+    [],
+  );
+
+  const updateQuestion = useCallback(async (q: Question) => {
+    const updated: Question = { ...q, updatedAt: Date.now() };
+    await putQuestions([updated]);
+    setQuestions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  }, []);
+
+  const deleteQuestions = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    await dbDeleteQuestions(ids);
+    setQuestions((prev) => prev.filter((q) => !idSet.has(q.id)));
+    setProgressMap((prev) => {
+      const next = { ...prev };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+  }, []);
+
+  const batchUpdateQuestions = useCallback(
+    async (
+      ids: string[],
+      patch: { subject?: string; chapter?: string; difficulty?: Difficulty; addTags?: string[] },
+    ) => {
+      const idSet = new Set(ids);
+      const now = Date.now();
+      const updatedList: Question[] = [];
+      setQuestions((prev) =>
+        prev.map((q) => {
+          if (!idSet.has(q.id)) return q;
+          const nextTags = patch.addTags?.length
+            ? Array.from(new Set([...q.tags, ...patch.addTags]))
+            : q.tags;
+          const updated: Question = {
+            ...q,
+            subject: patch.subject !== undefined ? patch.subject : q.subject,
+            chapter: patch.chapter !== undefined ? patch.chapter : q.chapter,
+            difficulty: patch.difficulty !== undefined ? patch.difficulty : q.difficulty,
+            tags: nextTags,
+            updatedAt: now,
+          };
+          updatedList.push(updated);
+          return updated;
+        }),
+      );
+      if (updatedList.length > 0) {
+        await putQuestions(updatedList);
+      }
+    },
+    [],
+  );
+
+  const touchDailyLog = useCallback((isCorrectDelta: number, attemptDelta: number, seconds = 0) => {
+    const today = formatDateKey();
+    const prev = dailyRef.current[today] ?? {
+      date: today,
+      attempts: 0,
+      correct: 0,
+      studySeconds: 0,
+    };
+    const next: DailyActivity = {
+      date: today,
+      attempts: prev.attempts + attemptDelta,
+      correct: prev.correct + isCorrectDelta,
+      studySeconds: prev.studySeconds + Math.max(0, Math.round(seconds)),
+    };
+    dailyRef.current = { ...dailyRef.current, [today]: next };
+    setDailyLogs((p) => ({ ...p, [today]: next }));
+    void putDailyLog(next);
+  }, []);
+
+  const logStudySeconds = useCallback(
+    (seconds: number) => {
+      if (seconds <= 0) return;
+      touchDailyLog(0, 0, seconds);
+    },
+    [touchDailyLog],
+  );
+
+  const recordAnswer = useCallback(
+    (questionId: string, userAnswer: string[], opts: RecordAnswerOptions = {}) => {
+      const q = questionsRef.current.find((item) => item.id === questionId);
+      if (!q) return { isCorrect: false, autoRemovedFromWrong: false };
+      const { isCorrect } = evaluateAnswer(q, userAnswer, 'strict', 1);
+      const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+      const threshold = settingsRef.current.autoRemoveWrongAfter;
+      const now = Date.now();
+
+      const nextConsecutive = isCorrect ? prev.consecutiveCorrect + 1 : 0;
+      let nextInWrong = prev.inWrongBook;
+      let autoRemovedFromWrong = false;
+
+      if (!isCorrect && !opts.skipAutoWrongBook) {
+        nextInWrong = true;
+      } else if (isCorrect && prev.inWrongBook && threshold > 0 && nextConsecutive >= threshold) {
+        nextInWrong = false;
+        autoRemovedFromWrong = true;
+      }
+
+      let nextSrs = prev.srs;
+      if (!isCorrect && opts.autoEnrollSRSOnWrong !== false) {
+        // Queue wrong question for immediate/today spaced review
+        nextSrs = {
+          ...(prev.srs ?? createInitialSRS(now)),
+          repetitions: 0,
+          intervalDays: 0,
+          nextReviewAt: now,
+        };
+      }
+
+      const next: QuestionProgress = {
+        ...prev,
+        attempts: prev.attempts + 1,
+        correctCount: prev.correctCount + (isCorrect ? 1 : 0),
+        wrongCount: prev.wrongCount + (isCorrect ? 0 : 1),
+        consecutiveCorrect: nextConsecutive,
+        lastResult: isCorrect ? 'correct' : 'wrong',
+        lastUserAnswer: userAnswer.slice().sort(),
+        lastAttemptAt: now,
+        inWrongBook: nextInWrong,
+        srs: nextSrs,
+      };
+
+      progressRef.current = { ...progressRef.current, [questionId]: next };
+      setProgressMap((p) => ({ ...p, [questionId]: next }));
+      void putProgress(next);
+      touchDailyLog(isCorrect ? 1 : 0, 1, opts.studySeconds ?? 0);
+
+      return { isCorrect, autoRemovedFromWrong };
+    },
+    [touchDailyLog],
+  );
+
+  const gradeSRS = useCallback(
+    (questionId: string, rating: SRSRating, countAttempt = false) => {
+      const now = Date.now();
+      const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+      const nextSrs = applySRSRating(prev.srs, rating, now);
+      const next: QuestionProgress = {
+        ...prev,
+        srs: nextSrs,
+        lastAttemptAt: now,
+      };
+      progressRef.current = { ...progressRef.current, [questionId]: next };
+      setProgressMap((p) => ({ ...p, [questionId]: next }));
+      void putProgress(next);
+      if (countAttempt) {
+        touchDailyLog(rating >= 3 ? 1 : 0, 1, 0);
+      }
+    },
+    [touchDailyLog],
+  );
+
+  const toggleBookmark = useCallback((questionId: string) => {
+    const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+    const next: QuestionProgress = { ...prev, bookmarked: !prev.bookmarked };
+    progressRef.current = { ...progressRef.current, [questionId]: next };
+    setProgressMap((p) => ({ ...p, [questionId]: next }));
+    void putProgress(next);
+  }, []);
+
+  const setWrongBookStatus = useCallback((questionId: string, inWrongBook: boolean) => {
+    const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+    const next: QuestionProgress = {
+      ...prev,
+      inWrongBook,
+      consecutiveCorrect: inWrongBook ? 0 : prev.consecutiveCorrect,
+    };
+    progressRef.current = { ...progressRef.current, [questionId]: next };
+    setProgressMap((p) => ({ ...p, [questionId]: next }));
+    void putProgress(next);
+  }, []);
+
+  const updateNote = useCallback((questionId: string, note: string) => {
+    const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+    const next: QuestionProgress = { ...prev, note };
+    progressRef.current = { ...progressRef.current, [questionId]: next };
+    setProgressMap((p) => ({ ...p, [questionId]: next }));
+    void putProgress(next);
+  }, []);
+
+  const enrollInSRS = useCallback(async (questionIds: string[]): Promise<number> => {
+    const now = Date.now();
+    const updates: QuestionProgress[] = [];
+    const nextMap = { ...progressRef.current };
+    for (const id of questionIds) {
+      const prev = nextMap[id] ?? emptyProgress(id);
+      if (prev.srs && prev.srs.nextReviewAt <= now) continue;
+      const updated: QuestionProgress = {
+        ...prev,
+        srs: createInitialSRS(now),
+      };
+      nextMap[id] = updated;
+      updates.push(updated);
+    }
+    if (updates.length > 0) {
+      progressRef.current = nextMap;
+      setProgressMap(nextMap);
+      await putProgressBatch(updates);
+    }
+    return updates.length;
+  }, []);
+
+  const saveSessionRecord = useCallback(async (record: SessionRecord) => {
+    await putRecord(record);
+    setRecords((prev) => [record, ...prev.filter((r) => r.id !== record.id)]);
+  }, []);
+
+  const deleteSessionRecord = useCallback(async (id: string) => {
+    await dbDeleteRecord(id);
+    setRecords((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setSettings((prev) => {
+      const next: AppSettings = {
+        ...prev,
+        theme: prev.theme === 'dark' ? 'light' : 'dark',
+      };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const clearDemoQuestions = useCallback(async () => {
+    const demoIds = questionsRef.current.filter((q) => q.source === 'demo').map((q) => q.id);
+    if (demoIds.length === 0) {
+      notify('当前没有可清空的示例题目', 'info');
+      return;
+    }
+    await deleteQuestions(demoIds);
+    notify(`已清空 ${demoIds.length} 道示例题目`, 'success');
+  }, [deleteQuestions, notify]);
+
+  const restoreDemoQuestions = useCallback(async (): Promise<number> => {
+    const samples = buildSampleQuestions();
+    const existingIds = new Set(questionsRef.current.map((q) => q.id));
+    const missing = samples.filter((s) => !existingIds.has(s.id));
+    if (missing.length > 0) {
+      await putQuestions(missing);
+      setQuestions((prev) => [...prev, ...missing]);
+    }
+    return missing.length;
+  }, []);
+
+  const exportFullBackup = useCallback(() => {
+    const payload = buildBackupPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    triggerDownload(blob, `drillbench_backup_${formatDateKey()}.json`);
+    notify('已导出全量备份 JSON 文件', 'success');
+  }, [buildBackupPayload, notify]);
+
+  const importFullBackup = useCallback(
+    async (jsonText: string) => {
+      const parsed = JSON.parse(jsonText) as BackupPayload;
+      if (!parsed || !Array.isArray(parsed.questions)) {
+        throw new Error('无效的备份文件格式');
+      }
+      await replaceAllData(parsed);
+      localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+      const pMap: Record<string, QuestionProgress> = {};
+      for (const p of parsed.progress ?? []) pMap[p.questionId] = p;
+      const dMap: Record<string, DailyActivity> = {};
+      for (const d of parsed.dailyLogs ?? []) dMap[d.date] = d;
+      setQuestions(parsed.questions);
+      setProgressMap(pMap);
+      setRecords(parsed.records ?? []);
+      setDailyLogs(dMap);
+      if (parsed.settings) {
+        saveSettings(parsed.settings);
+        setSettings(parsed.settings);
+      }
+      notify(`已恢复备份：共 ${parsed.questions.length} 道题目`, 'success');
+    },
+    [notify],
+  );
+
+  const resetAllData = useCallback(async () => {
+    await dbClearAllData();
+    localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+    setQuestions([]);
+    setProgressMap({});
+    setRecords([]);
+    setDailyLogs({});
+    notify('已清空全部本地数据', 'info');
+  }, [notify]);
+
+  const subjects = useMemo(() => {
+    const set = new Set<string>();
+    for (const q of questions) {
+      if (q.subject) set.add(q.subject);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [questions]);
+
+  const allTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const q of questions) {
+      for (const t of q.tags) {
+        if (t.trim()) set.add(t.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [questions]);
+
+  const dueQuestionIds = useMemo(
+    () => getDueQuestionIds(questions, progressMap),
+    [questions, progressMap],
+  );
+
+  const wrongCount = useMemo(() => {
+    let count = 0;
+    for (const q of questions) {
+      if (progressMap[q.id]?.inWrongBook) count += 1;
+    }
+    return count;
+  }, [questions, progressMap]);
+
+  const favoriteCount = useMemo(() => {
+    let count = 0;
+    for (const q of questions) {
+      if (progressMap[q.id]?.bookmarked) count += 1;
+    }
+    return count;
+  }, [questions, progressMap]);
+
+  const todayKey = formatDateKey();
+  const todayActivity: DailyActivity = dailyLogs[todayKey] ?? {
+    date: todayKey,
+    attempts: 0,
+    correct: 0,
+    studySeconds: 0,
+  };
+
+  const demoCount = useMemo(
+    () => questions.filter((q) => q.source === 'demo').length,
+    [questions],
+  );
+
+  const value: AppContextValue = {
+    ready,
+    questions,
+    progressMap,
+    records,
+    dailyLogs,
+    settings,
+    activeView,
+    setActiveView,
+    launchIntent,
+    launchSession,
+    clearLaunchIntent,
+    subjects,
+    allTags,
+    dueQuestionIds,
+    wrongCount,
+    favoriteCount,
+    todayActivity,
+    demoCount,
+    importOpen,
+    setImportOpen,
+    searchOpen,
+    setSearchOpen,
+    shortcutsOpen,
+    setShortcutsOpen,
+    settingsOpen,
+    setSettingsOpen,
+    syncModalOpen,
+    setSyncModalOpen,
+    editingQuestion,
+    editorOpen,
+    openNewQuestionEditor,
+    openEditQuestionEditor,
+    closeQuestionEditor,
+    geminiContext,
+    askGemini,
+    closeGemini,
+    syncInfo,
+    syncConnected,
+    lastSyncedAt,
+    lastSyncedQuestionId,
+    refreshSyncInfo,
+    reportActiveQuestion,
+    pushBankToServer,
+    pullBankFromServer,
+    toasts,
+    notify,
+    dismissToast,
+    addQuestions,
+    updateQuestion,
+    deleteQuestions,
+    batchUpdateQuestions,
+    recordAnswer,
+    logStudySeconds,
+    gradeSRS,
+    toggleBookmark,
+    setWrongBookStatus,
+    updateNote,
+    enrollInSRS,
+    saveSessionRecord,
+    deleteSessionRecord,
+    updateSettings,
+    toggleTheme,
+    clearDemoQuestions,
+    restoreDemoQuestions,
+    exportFullBackup,
+    importFullBackup,
+    resetAllData,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+}

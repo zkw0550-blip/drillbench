@@ -1,0 +1,152 @@
+export type QuestionType = 'single' | 'multiple' | 'boolean';
+
+export type Difficulty = 'easy' | 'medium' | 'hard';
+
+export interface QuestionOption {
+  key: string;
+  text: string;
+}
+
+export interface Question {
+  id: string;
+  type: QuestionType;
+  stem: string;
+  options: QuestionOption[];
+  answer: string[];
+  explanation: string;
+  subject: string;
+  chapter: string;
+  tags: string[];
+  difficulty: Difficulty;
+  source?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SRSState {
+  repetitions: number;
+  intervalDays: number;
+  easeFactor: number;
+  nextReviewAt: number;
+  lastReviewedAt?: number;
+}
+
+export type SRSRating = 1 | 2 | 3 | 4;
+
+export interface QuestionProgress {
+  questionId: string;
+  attempts: number;
+  correctCount: number;
+  wrongCount: number;
+  consecutiveCorrect: number;
+  lastResult?: 'correct' | 'wrong';
+  lastUserAnswer?: string[];
+  lastAttemptAt?: number;
+  inWrongBook: boolean;
+  bookmarked: boolean;
+  note: string;
+  srs?: SRSState;
+}
+
+export type ExamScoringRule = 'strict' | 'partial';
+
+export interface SessionItemResult {
+  questionId: string;
+  userAnswer: string[];
+  isCorrect: boolean;
+  isPartial?: boolean;
+  pointsEarned?: number;
+  maxPoints?: number;
+  flagged?: boolean;
+}
+
+export interface SessionRecord {
+  id: string;
+  mode: 'practice' | 'exam' | 'review' | 'wrong';
+  title: string;
+  startedAt: number;
+  finishedAt: number;
+  durationSec: number;
+  totalQuestions: number;
+  answeredCount: number;
+  correctCount: number;
+  score?: number;
+  maxScore?: number;
+  scoringRule?: ExamScoringRule;
+  items: SessionItemResult[];
+}
+
+export interface DailyActivity {
+  date: string; // YYYY-MM-DD
+  attempts: number;
+  correct: number;
+  studySeconds: number;
+}
+
+export type GeminiMode = 'panel' | 'web';
+
+export interface AppSettings {
+  theme: 'dark' | 'light';
+  dailyGoal: number;
+  autoRemoveWrongAfter: number; // 0 = manual only
+  shortcutsEnabled: boolean;
+  reciteMaskByDefault: boolean;
+  fastPracticeMode: boolean;
+  fastAutoNextOnCorrect: boolean;
+  geminiMode: GeminiMode;
+  geminiApiKey: string;
+  geminiModel: string;
+  geminiBaseUrl: string;
+}
+
+export interface ParsedQuestionDraft {
+  tempId: string;
+  type: QuestionType;
+  stem: string;
+  options: QuestionOption[];
+  answer: string[];
+  explanation: string;
+  subject: string;
+  chapter: string;
+  tags: string[];
+  difficulty: Difficulty;
+  warnings: string[];
+  rawSnippet?: string;
+}
+
+export type AppView =
+  | 'dashboard'
+  | 'bank'
+  | 'practice'
+  | 'exam'
+  | 'review'
+  | 'recite'
+  | 'wrong'
+  | 'favorites'
+  | 'history';
+
+export interface BackupPayload {
+  version: number;
+  exportedAt: number;
+  app: 'drillbench';
+  questions: Question[];
+  progress: QuestionProgress[];
+  records: SessionRecord[];
+  dailyLogs: DailyActivity[];
+  settings?: AppSettings;
+}
+
+export interface PracticeLaunchIntent {
+  id: number;
+  target: 'practice' | 'recite' | 'exam';
+  questionIds?: string[];
+  subject?: string;
+  chapter?: string;
+  tag?: string;
+  onlyWrong?: boolean;
+  onlyBookmarked?: boolean;
+  order?: 'sequential' | 'random' | 'unattempted';
+  autoStart?: boolean;
+  fastMode?: boolean;
+  label?: string;
+}

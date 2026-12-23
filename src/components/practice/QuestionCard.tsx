@@ -1,0 +1,623 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Eye,
+  EyeOff,
+  Flag,
+  NotebookPen,
+  Sparkles,
+  Star,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import type { Question, QuestionProgress, SRSRating } from '../../types';
+import { previewIntervals } from '../../lib/srs';
+import { evaluateAnswer } from '../../lib/scoring';
+import { cn } from '../../lib/utils';
+import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
+import { RichContent } from '../common/RichContent';
+
+export interface QuestionCardProps {
+  question: Question;
+  progress?: QuestionProgress;
+  index: number;
+  total: number;
+  mode: 'practice' | 'exam' | 'recite' | 'review';
+  selectedAnswer: string[];
+  submitted?: boolean;
+  revealed?: boolean;
+  flagged?: boolean;
+  noteExpanded?: boolean;
+  onToggleNote?: () => void;
+  onSelectOption: (key: string) => void;
+  onSubmit?: () => void;
+  onToggleReveal?: () => void;
+  onToggleFlag?: () => void;
+  onToggleBookmark: () => void;
+  onToggleWrongBook: () => void;
+  onEditQuestion?: () => void;
+  onSaveNote: (note: string) => void;
+  onGradeSRS?: (rating: SRSRating) => void;
+  onAskGemini?: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onlyExplainMode?: boolean;
+  autoRemovedHint?: boolean;
+  fastMode?: boolean;
+  extraFooter?: React.ReactNode;
+}
+
+export const QuestionCard: React.FC<QuestionCardProps> = ({
+  question,
+  progress,
+  index,
+  total,
+  mode,
+  selectedAnswer,
+  submitted = false,
+  revealed = false,
+  flagged = false,
+  noteExpanded,
+  onToggleNote,
+  onSelectOption,
+  onSubmit,
+  onToggleReveal,
+  onToggleFlag,
+  onToggleBookmark,
+  onToggleWrongBook,
+  onEditQuestion,
+  onSaveNote,
+  onGradeSRS,
+  onAskGemini,
+  onPrev,
+  onNext,
+  onlyExplainMode = false,
+  autoRemovedHint = false,
+  fastMode = false,
+  extraFooter,
+}) => {
+  const [localNoteOpen, setLocalNoteOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(progress?.note ?? '');
+  const [notePreview, setNotePreview] = useState(false);
+
+  const isNoteOpen = noteExpanded !== undefined ? noteExpanded : localNoteOpen;
+  const toggleNote = onToggleNote ?? (() => setLocalNoteOpen((v) => !v));
+
+  useEffect(() => {
+    setNoteDraft(progress?.note ?? '');
+  }, [question.id, progress?.note]);
+
+  const showResult =
+    mode === 'recite'
+      ? revealed
+      : mode === 'practice' || mode === 'review'
+        ? submitted || revealed
+        : false;
+
+  const evalRes = submitted ? evaluateAnswer(question, selectedAnswer) : null;
+  const srsPreview = mode === 'practice' || mode === 'review' ? previewIntervals(progress?.srs) : null;
+
+  return (
+    <div className="db-card flex flex-col overflow-hidden">
+      {/* Header Meta */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5"
+        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono-code text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+            {index + 1} / {total}
+          </span>
+          <TypeBadge type={question.type} />
+          <DifficultyBadge difficulty={question.difficulty} />
+          <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            {question.subject}
+            {question.chapter ? ` · ${question.chapter}` : ''}
+          </span>
+          {progress && progress.attempts > 0 && mode !== 'exam' && (
+            <span className="font-mono-code text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              已刷 {progress.attempts} 次（错 {progress.wrongCount}）
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {mode !== 'exam' && onAskGemini && (
+            <button
+              type="button"
+              onClick={onAskGemini}
+              className="flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors hover:opacity-90"
+              style={{
+                borderColor: 'rgba(129, 140, 248, 0.5)',
+                background: 'rgba(99, 102, 241, 0.14)',
+                color: '#a5b4fc',
+              }}
+              title="同步给 Antigravity 或发给 Gemini 解析 (G)"
+            >
+              <Sparkles size={13} />
+              <span className="hidden sm:inline">问 AI / AGY</span>
+            </button>
+          )}
+          {mode === 'exam' && onToggleFlag && (
+            <button
+              type="button"
+              onClick={onToggleFlag}
+              className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors"
+              style={{
+                borderColor: flagged ? 'var(--accent)' : 'var(--border)',
+                background: flagged ? 'var(--accent-soft)' : 'transparent',
+                color: flagged ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="标记待查 (M)"
+            >
+              <Flag size={13} style={flagged ? { fill: 'var(--accent)' } : undefined} />
+              <span>{flagged ? '已标记' : '标记'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleBookmark}
+            className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              borderColor: progress?.bookmarked ? 'var(--accent)' : 'var(--border)',
+              background: progress?.bookmarked ? 'var(--accent-soft)' : 'transparent',
+              color: progress?.bookmarked ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+            title={progress?.bookmarked ? '取消收藏 (F)' : '收藏题目 (F)'}
+          >
+            <Star size={14} style={progress?.bookmarked ? { fill: 'var(--accent)' } : undefined} />
+          </button>
+          {mode !== 'exam' && (
+            <button
+              type="button"
+              onClick={onToggleWrongBook}
+              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: progress?.inWrongBook ? 'var(--hard)' : 'var(--border)',
+                background: progress?.inWrongBook ? 'var(--hard-soft)' : 'transparent',
+                color: progress?.inWrongBook ? 'var(--hard)' : 'var(--text-secondary)',
+              }}
+              title={progress?.inWrongBook ? '移出错题本 (W)' : '加入错题本 (W)'}
+            >
+              <AlertTriangle size={14} />
+            </button>
+          )}
+          {mode !== 'exam' && (
+            <button
+              type="button"
+              onClick={toggleNote}
+              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: isNoteOpen || progress?.note ? 'var(--info)' : 'var(--border)',
+                background: isNoteOpen ? 'var(--info-soft)' : 'transparent',
+                color: isNoteOpen || progress?.note ? 'var(--info)' : 'var(--text-secondary)',
+              }}
+              title="个人笔记 (N)"
+            >
+              <NotebookPen size={14} />
+            </button>
+          )}
+          {onEditQuestion && (
+            <button
+              type="button"
+              onClick={onEditQuestion}
+              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+              title="编辑题目"
+            >
+              <Edit3 size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="space-y-5 p-4 sm:p-6">
+        {/* Stem */}
+        <div className="text-[15px] leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+          <RichContent content={question.stem} />
+        </div>
+
+        {/* Tags */}
+        {question.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {question.tags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded px-2 py-0.5 text-[11px]"
+                style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}
+              >
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Options */}
+        {!(mode === 'recite' && onlyExplainMode) && (
+          <div className="space-y-2.5">
+            {question.options.map((opt, idx) => {
+              const isSelected = selectedAnswer.includes(opt.key);
+              const isCorrectOpt = question.answer.includes(opt.key);
+
+              let borderColor = 'var(--border)';
+              let background = 'var(--bg-elevated)';
+              let keyBg = 'var(--bg-surface)';
+              let keyColor = 'var(--text-secondary)';
+              let keyBorder = 'var(--border)';
+
+              if (showResult) {
+                if (isCorrectOpt) {
+                  borderColor = 'var(--success)';
+                  background = 'var(--success-soft)';
+                  keyBg = 'var(--success)';
+                  keyColor = '#0b140d';
+                  keyBorder = 'var(--success)';
+                } else if (isSelected && !isCorrectOpt) {
+                  borderColor = 'var(--hard)';
+                  background = 'var(--hard-soft)';
+                  keyBg = 'var(--hard)';
+                  keyColor = '#fff';
+                  keyBorder = 'var(--hard)';
+                }
+              } else if (isSelected) {
+                borderColor = 'var(--accent)';
+                background = 'var(--accent-soft)';
+                keyBg = 'var(--accent)';
+                keyColor = '#111317';
+                keyBorder = 'var(--accent)';
+              }
+
+              const clickable = mode === 'exam' || (!showResult && mode !== 'recite');
+
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => clickable && onSelectOption(opt.key)}
+                  className={cn(
+                    'flex min-h-[46px] w-full items-start gap-3 rounded-lg border px-3.5 py-3 text-left transition-all',
+                    clickable && 'cursor-pointer hover:border-[var(--accent)]',
+                  )}
+                  style={{ borderColor, background }}
+                >
+                  <span
+                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono-code text-xs font-bold transition-colors"
+                    style={{
+                      background: keyBg,
+                      color: keyColor,
+                      border: `1px solid ${keyBorder}`,
+                    }}
+                  >
+                    {opt.key}
+                  </span>
+                  <div className="min-w-0 flex-1 text-sm" style={{ color: 'var(--text-primary)' }}>
+                    <RichContent content={opt.text} />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 self-center">
+                    {showResult && isCorrectOpt && (
+                      <CheckCircle2 size={17} style={{ color: 'var(--success)' }} />
+                    )}
+                    {showResult && isSelected && !isCorrectOpt && (
+                      <XCircle size={17} style={{ color: 'var(--hard)' }} />
+                    )}
+                    {!showResult && mode !== 'recite' && (
+                      <span className="hidden text-[10px] font-mono-code sm:inline" style={{ color: 'var(--text-muted)' }}>
+                        {idx + 1}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Primary Action Row (Submit / Reveal) */}
+        {mode === 'practice' && !showResult && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {fastMode && question.type !== 'multiple' ? (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold"
+                style={{
+                  borderColor: 'rgba(255, 161, 22, 0.45)',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Zap size={13} /> 快刷模式：点选答案即刻判分
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={selectedAnswer.length === 0}
+                onClick={onSubmit}
+                className="db-btn-primary px-5 py-2 text-sm"
+              >
+                提交答案 <span className="ml-1 text-xs opacity-75">(Enter)</span>
+              </button>
+            )}
+            {fastMode && question.type === 'multiple' && (
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                多选题需点提交确认
+              </span>
+            )}
+            {onToggleReveal && (
+              <button
+                type="button"
+                onClick={onToggleReveal}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <Eye size={14} /> 直接看解析
+              </button>
+            )}
+          </div>
+        )}
+
+        {mode === 'review' && !showResult && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {fastMode && question.type !== 'multiple' ? (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold"
+                style={{
+                  borderColor: 'rgba(255, 161, 22, 0.45)',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <Zap size={13} /> 快刷模式：点选即核对
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={selectedAnswer.length === 0}
+                onClick={onSubmit}
+                className="db-btn-primary px-5 py-2 text-sm"
+              >
+                核对答案
+              </button>
+            )}
+            {onToggleReveal && (
+              <button
+                type="button"
+                onClick={onToggleReveal}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <Eye size={14} /> 显示答案与评分 (Space)
+              </button>
+            )}
+          </div>
+        )}
+
+        {mode === 'recite' && onToggleReveal && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleReveal}
+              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
+            >
+              {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
+              {revealed ? '隐藏答案与解析 (Space)' : '显示答案与解析 (Space)'}
+            </button>
+          </div>
+        )}
+
+        {/* Result & Explanation Box */}
+        {showResult && (
+          <div
+            className="space-y-3 rounded-lg border p-4"
+            style={{
+              borderColor: evalRes
+                ? evalRes.isCorrect
+                  ? 'var(--success)'
+                  : 'var(--hard)'
+                : 'var(--border)',
+              background: evalRes
+                ? evalRes.isCorrect
+                  ? 'var(--success-soft)'
+                  : 'var(--hard-soft)'
+                : 'var(--bg-elevated)',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+              <div className="flex items-center gap-2">
+                {evalRes ? (
+                  evalRes.isCorrect ? (
+                    <>
+                      <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />
+                      <span style={{ color: 'var(--success)' }}>回答正确</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle size={18} style={{ color: 'var(--hard)' }} />
+                      <span style={{ color: 'var(--hard)' }}>回答错误（已自动收录错题本与复习队列）</span>
+                    </>
+                  )
+                ) : (
+                  <span style={{ color: 'var(--accent)' }}>答案与解析</span>
+                )}
+                {autoRemovedHint && (
+                  <span
+                    className="rounded px-2 py-0.5 text-[11px]"
+                    style={{ background: 'var(--success)', color: '#0b140d' }}
+                  >
+                    已连续答对，自动移出错题本
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 font-mono-code text-xs">
+                <span>
+                  正确答案：
+                  <strong style={{ color: 'var(--success)' }}>
+                    {formatAnswerDisplay(question.type, question.answer)}
+                  </strong>
+                </span>
+                {submitted && selectedAnswer.length > 0 && (
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    你的选择：{formatAnswerDisplay(question.type, selectedAnswer)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {question.explanation ? (
+              <div
+                className="border-t pt-3 text-sm"
+                style={{ borderColor: 'rgba(148, 163, 184, 0.2)', color: 'var(--text-primary)' }}
+              >
+                <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  解析
+                </div>
+                <RichContent content={question.explanation} />
+              </div>
+            ) : (
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                暂无解析，可点击右上角编辑按钮补充解析，或记录到个人笔记。
+              </div>
+            )}
+
+            {mode !== 'exam' && onAskGemini && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onAskGemini}
+                  className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
+                  style={{
+                    borderColor: 'rgba(129, 140, 248, 0.45)',
+                    background: 'rgba(99, 102, 241, 0.12)',
+                    color: '#a5b4fc',
+                  }}
+                >
+                  <Sparkles size={13} /> 让 Antigravity / Gemini 深度剖析本题
+                </button>
+              </div>
+            )}
+
+            {/* SM-2 Rating Strip */}
+            {onGradeSRS && srsPreview && (
+              <div
+                className="border-t pt-3"
+                style={{ borderColor: 'rgba(148, 163, 184, 0.2)' }}
+              >
+                <div className="mb-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {mode === 'review' ? '请根据记忆清晰度评分（按 1-4 快捷评分）：' : '同步安排间隔重复复习：'}
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {(
+                    [
+                      { rating: 1, label: '忘记', color: 'var(--hard)', bg: 'var(--hard-soft)' },
+                      { rating: 2, label: '困难', color: 'var(--medium)', bg: 'var(--medium-soft)' },
+                      { rating: 3, label: '良好', color: 'var(--info)', bg: 'var(--info-soft)' },
+                      { rating: 4, label: '简单', color: 'var(--success)', bg: 'var(--success-soft)' },
+                    ] as const
+                  ).map((btn) => (
+                    <button
+                      key={btn.rating}
+                      type="button"
+                      onClick={() => onGradeSRS(btn.rating)}
+                      className="flex flex-col items-center rounded-lg border px-2 py-2 text-xs transition-transform hover:-translate-y-0.5"
+                      style={{
+                        borderColor: btn.color,
+                        background: btn.bg,
+                        color: btn.color,
+                      }}
+                    >
+                      <span className="font-bold">
+                        {btn.rating}. {btn.label}
+                      </span>
+                      <span className="mt-0.5 font-mono-code text-[11px] opacity-85">
+                        {srsPreview[btn.rating]}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Personal Note Panel */}
+        {mode !== 'exam' && isNoteOpen && (
+          <div
+            className="space-y-2 rounded-lg border p-3.5"
+            style={{ borderColor: 'var(--info)', background: 'var(--bg-elevated)' }}
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold" style={{ color: 'var(--info)' }}>
+                个人笔记（支持 Markdown / LaTeX / 代码）
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNotePreview((v) => !v)}
+                  className="text-[11px] underline"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {notePreview ? '编辑' : '预览'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSaveNote(noteDraft)}
+                  className="rounded px-2 py-0.5 text-[11px] font-semibold"
+                  style={{ background: 'var(--info)', color: '#fff' }}
+                >
+                  保存笔记
+                </button>
+              </div>
+            </div>
+            {notePreview ? (
+              <div className="min-h-[60px] rounded border p-2.5 text-xs" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+                <RichContent content={noteDraft || '（笔记为空）'} />
+              </div>
+            ) : (
+              <textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onBlur={() => {
+                  if (noteDraft !== (progress?.note ?? '')) {
+                    onSaveNote(noteDraft);
+                  }
+                }}
+                rows={3}
+                className="db-input w-full p-2 text-xs leading-relaxed"
+                placeholder="记录解题技巧、易错坑点或关联公式（失焦自动保存）..."
+              />
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Footer Nav */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 sm:px-5"
+        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+      >
+        <button
+          type="button"
+          disabled={!onPrev || index <= 0}
+          onClick={onPrev}
+          className="db-btn-ghost flex min-h-[38px] items-center gap-1 px-3.5 py-1.5 text-xs"
+        >
+          <ChevronLeft size={14} /> 上一题
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2">{extraFooter}</div>
+
+        <button
+          type="button"
+          disabled={!onNext || index >= total - 1}
+          onClick={onNext}
+          className="db-btn-ghost flex min-h-[38px] items-center gap-1 px-3.5 py-1.5 text-xs"
+        >
+          下一题 <ChevronRight size={14} />
+        </button>
+      </div>
+    </div>
+  );
+};

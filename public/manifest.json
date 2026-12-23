@@ -1,0 +1,17 @@
+{
+  "name": "DrillBench · 极客刷题工作台",
+  "short_name": "DrillBench",
+  "description": "支持 PDF/Excel/CSV/JSON/Markdown 导入、快刷模式、间隔重复复习与模拟考试的极客刷题工作台",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,332 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff, FileText } from 'lucide-react';
+import type { Difficulty, QuestionType } from '../types';
+import { useApp } from '../store/AppContext';
+import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
+import { QuestionCard } from '../components/practice/QuestionCard';
+
+export const RecitePage: React.FC = () => {
+  const {
+    questions,
+    progressMap,
+    subjects,
+    allTags,
+    settings,
+    launchIntent,
+    clearLaunchIntent,
+    toggleBookmark,
+    setWrongBookStatus,
+    updateNote,
+    openEditQuestionEditor,
+    askGemini,
+    geminiContext,
+    reportActiveQuestion,
+    notify,
+  } = useApp();
+
+  const [subject, setSubject] = useState('all');
+  const [tag, setTag] = useState('all');
+  const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
+  const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
+  const [scope, setScope] = useState<'all' | 'wrong' | 'bookmarked'>('all');
+  const [customIds, setCustomIds] = useState<string[] | null>(null);
+
+  const [maskAnswers, setMaskAnswers] = useState(settings.reciteMaskByDefault);
+  const [onlyExplain, setOnlyExplain] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!launchIntent || launchIntent.target !== 'recite') return;
+    const intent = launchIntent;
+    clearLaunchIntent();
+    if (intent.questionIds?.length) {
+      setCustomIds(intent.questionIds);
+      setIndex(0);
+      return;
+    }
+    setCustomIds(null);
+    if (intent.subject) setSubject(intent.subject);
+    if (intent.tag) setTag(intent.tag);
+    if (intent.onlyBookmarked) setScope('bookmarked');
+    else if (intent.onlyWrong) setScope('wrong');
+    setIndex(0);
+  }, [launchIntent, clearLaunchIntent]);
+
+  const list = useMemo(() => {
+    if (customIds) {
+      return customIds
+        .map((id) => questions.find((q) => q.id === id))
+        .filter((q): q is NonNullable<typeof q> => Boolean(q));
+    }
+    return questions.filter((q) => {
+      if (subject !== 'all' && q.subject !== subject) return false;
+      if (tag !== 'all' && !q.tags.includes(tag)) return false;
+      if (typeFilter !== 'all' && q.type !== typeFilter) return false;
+      if (diffFilter !== 'all' && q.difficulty !== diffFilter) return false;
+      const prog = progressMap[q.id];
+      if (scope === 'wrong' && !prog?.inWrongBook) return false;
+      if (scope === 'bookmarked' && !prog?.bookmarked) return false;
+      return true;
+    });
+  }, [questions, progressMap, customIds, subject, tag, typeFilter, diffFilter, scope]);
+
+  const safeIdx = Math.min(index, Math.max(0, list.length - 1));
+  const currentQ = list[safeIdx];
+  const isRevealed = !maskAnswers || (currentQ ? revealedIds.has(currentQ.id) : false);
+
+  // Auto-sync active recite question to local Antigravity workspace file
+  useEffect(() => {
+    if (!currentQ) return;
+    void reportActiveQuestion({
+      question: currentQ,
+      mode: 'recite',
+      revealed: isRevealed,
+      includeAnswer: isRevealed,
+      defaultPreset: 'explain',
+    });
+  }, [currentQ, isRevealed, reportActiveQuestion]);
+
+  const toggleRevealCurrent = () => {
+    if (!currentQ) return;
+    if (!maskAnswers) {
+      setMaskAnswers(true);
+      setRevealedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(currentQ.id);
+        return next;
+      });
+      return;
+    }
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(currentQ.id)) next.delete(currentQ.id);
+      else next.add(currentQ.id);
+      return next;
+    });
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (!currentQ || !settings.shortcutsEnabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setIndex((i) => Math.min(list.length - 1, i + 1));
+      } else if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        toggleRevealCurrent();
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        toggleBookmark(currentQ.id);
+      } else if (e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        const cur = Boolean(progressMap[currentQ.id]?.inWrongBook);
+        setWrongBookStatus(currentQ.id, !cur);
+      } else if (e.key.toLowerCase() === 'g' && !geminiContext) {
+        e.preventDefault();
+        askGemini({
+          question: currentQ,
+          includeAnswer: isRevealed,
+          defaultPreset: 'explain',
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const sheetItems: SheetItem[] = list.map((q) => ({
+    id: q.id,
+    state: progressMap[q.id]?.inWrongBook
+      ? 'wrong'
+      : progressMap[q.id]?.bookmarked
+        ? 'answered'
+        : 'unanswered',
+  }));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold">背题 / 考前速刷模式</h1>
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+            直接展示答案与解析，按 <kbd>Space</kbd> 遮罩自检，<kbd>←</kbd>/<kbd>→</kbd> 快速翻阅
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMaskAnswers((v) => !v);
+              setRevealedIds(new Set());
+            }}
+            className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            style={maskAnswers ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+          >
+            {maskAnswers ? <EyeOff size={14} /> : <Eye size={14} />}
+            {maskAnswers ? '遮罩自检中' : '遮罩答案'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyExplain((v) => !v)}
+            className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            style={onlyExplain ? { borderColor: 'var(--info)', color: 'var(--info)' } : undefined}
+          >
+            <FileText size={14} />
+            {onlyExplain ? '恢复显示选项' : '仅看题干与解析'}
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="db-card grid grid-cols-2 gap-2.5 p-3 sm:grid-cols-3 lg:grid-cols-5">
+        <select
+          value={scope}
+          onChange={(e) => {
+            setCustomIds(null);
+            setScope(e.target.value as typeof scope);
+            setIndex(0);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部范围</option>
+          <option value="wrong">仅错题本</option>
+          <option value="bookmarked">仅收藏夹</option>
+        </select>
+        <select
+          value={subject}
+          onChange={(e) => {
+            setCustomIds(null);
+            setSubject(e.target.value);
+            setIndex(0);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部科目</option>
+          {subjects.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select
+          value={tag}
+          onChange={(e) => {
+            setCustomIds(null);
+            setTag(e.target.value);
+            setIndex(0);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部标签</option>
+          {allTags.map((t) => (
+            <option key={t} value={t}>#{t}</option>
+          ))}
+        </select>
+        <select
+          value={typeFilter}
+          onChange={(e) => {
+            setCustomIds(null);
+            setTypeFilter(e.target.value as QuestionType | 'all');
+            setIndex(0);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部题型</option>
+          <option value="single">单选</option>
+          <option value="multiple">多选</option>
+          <option value="boolean">判断</option>
+        </select>
+        <select
+          value={diffFilter}
+          onChange={(e) => {
+            setCustomIds(null);
+            setDiffFilter(e.target.value as Difficulty | 'all');
+            setIndex(0);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部难度</option>
+          <option value="easy">简单</option>
+          <option value="medium">中等</option>
+          <option value="hard">困难</option>
+        </select>
+      </div>
+
+      {currentQ ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_250px]">
+          <QuestionCard
+            question={currentQ}
+            progress={progressMap[currentQ.id]}
+            index={safeIdx}
+            total={list.length}
+            mode="recite"
+            selectedAnswer={[]}
+            revealed={isRevealed}
+            onlyExplainMode={onlyExplain}
+            onSelectOption={() => {}}
+            onToggleReveal={toggleRevealCurrent}
+            onToggleBookmark={() => toggleBookmark(currentQ.id)}
+            onToggleWrongBook={() => {
+              const cur = Boolean(progressMap[currentQ.id]?.inWrongBook);
+              setWrongBookStatus(currentQ.id, !cur);
+              notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
+            }}
+            onEditQuestion={() => openEditQuestionEditor(currentQ)}
+            onSaveNote={(note) => {
+              updateNote(currentQ.id, note);
+              notify('笔记已保存', 'success');
+            }}
+            onAskGemini={() =>
+              askGemini({
+                question: currentQ,
+                includeAnswer: isRevealed,
+                defaultPreset: 'explain',
+              })
+            }
+            onPrev={() => setIndex((i) => Math.max(0, i - 1))}
+            onNext={() => setIndex((i) => Math.min(list.length - 1, i + 1))}
+          />
+
+          <div className="lg:sticky lg:top-[70px] lg:self-start">
+            <AnswerSheet
+              items={sheetItems}
+              currentIndex={safeIdx}
+              onJump={setIndex}
+              title="题目速览"
+              subtitle={`${safeIdx + 1}/${list.length}`}
+              showLegend={false}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="db-card py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+          当前筛选下没有可背诵的题目。
+          {customIds && (
+            <button
+              type="button"
+              onClick={() => setCustomIds(null)}
+              className="ml-2 underline"
+              style={{ color: 'var(--accent)' }}
+            >
+              返回全部
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

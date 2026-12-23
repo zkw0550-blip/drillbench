@@ -1,0 +1,286 @@
+import type {
+  AppSettings,
+  BackupPayload,
+  DailyActivity,
+  Question,
+  QuestionProgress,
+  SessionRecord,
+} from '../types';
+
+const DB_NAME = 'drillbench_db';
+const DB_VERSION = 1;
+
+const STORES = {
+  questions: 'questions',
+  progress: 'progress',
+  records: 'records',
+  dailyLogs: 'dailyLogs',
+} as const;
+
+export const SETTINGS_STORAGE_KEY = 'drillbench_settings';
+export const THEME_STORAGE_KEY = 'drillbench_theme';
+export const INITIALIZED_STORAGE_KEY = 'drillbench_initialized';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
+  dailyGoal: 20,
+  autoRemoveWrongAfter: 2,
+  shortcutsEnabled: true,
+  reciteMaskByDefault: false,
+  fastPracticeMode: false,
+  fastAutoNextOnCorrect: true,
+  geminiMode: 'panel',
+  geminiApiKey: '',
+  geminiModel: 'gemini-2.5-flash',
+  geminiBaseUrl: '',
+};
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDB(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORES.questions)) {
+        db.createObjectStore(STORES.questions, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.progress)) {
+        db.createObjectStore(STORES.progress, { keyPath: 'questionId' });
+      }
+      if (!db.objectStoreNames.contains(STORES.records)) {
+        db.createObjectStore(STORES.records, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.dailyLogs)) {
+        db.createObjectStore(STORES.dailyLogs, { keyPath: 'date' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
+  });
+  return dbPromise;
+}
+
+function getAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.getAll();
+    req.onsuccess = () => resolve((req.result as T[]) ?? []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function runWrite(
+  db: IDBDatabase,
+  storeName: string,
+  operation: (store: IDBObjectStore) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    operation(store);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export interface LoadedDatabaseState {
+  questions: Question[];
+  progress: QuestionProgress[];
+  records: SessionRecord[];
+  dailyLogs: DailyActivity[];
+}
+
+export async function loadAllData(): Promise<LoadedDatabaseState> {
+  const db = await openDB();
+  const [questions, progress, records, dailyLogs] = await Promise.all([
+    getAll<Question>(db, STORES.questions),
+    getAll<QuestionProgress>(db, STORES.progress),
+    getAll<SessionRecord>(db, STORES.records),
+    getAll<DailyActivity>(db, STORES.dailyLogs),
+  ]);
+  questions.sort((a, b) => a.createdAt - b.createdAt);
+  records.sort((a, b) => b.finishedAt - a.finishedAt);
+  return { questions, progress, records, dailyLogs };
+}
+
+export async function putQuestions(questions: Question[]): Promise<void> {
+  if (questions.length === 0) return;
+  const db = await openDB();
+  await runWrite(db, STORES.questions, (store) => {
+    for (const q of questions) {
+      store.put(q);
+    }
+  });
+}
+
+export async function deleteQuestions(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([STORES.questions, STORES.progress], 'readwrite');
+    const qStore = tx.objectStore(STORES.questions);
+    const pStore = tx.objectStore(STORES.progress);
+    for (const id of ids) {
+      qStore.delete(id);
+      pStore.delete(id);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function putProgress(item: QuestionProgress): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.progress, (store) => {
+    store.put(item);
+  });
+}
+
+export async function putProgressBatch(items: QuestionProgress[]): Promise<void> {
+  if (items.length === 0) return;
+  const db = await openDB();
+  await runWrite(db, STORES.progress, (store) => {
+    for (const item of items) {
+      store.put(item);
+    }
+  });
+}
+
+export async function putRecord(record: SessionRecord): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.records, (store) => {
+    store.put(record);
+  });
+}
+
+export async function deleteRecord(id: string): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.records, (store) => {
+    store.delete(id);
+  });
+}
+
+export async function putDailyLog(log: DailyActivity): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.dailyLogs, (store) => {
+    store.put(log);
+  });
+}
+
+export async function clearAllData(): Promise<void> {
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const names = [STORES.questions, STORES.progress, STORES.records, STORES.dailyLogs];
+    const tx = db.transaction(names, 'readwrite');
+    for (const name of names) {
+      tx.objectStore(name).clear();
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function replaceAllData(payload: BackupPayload): Promise<void> {
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const names = [STORES.questions, STORES.progress, STORES.records, STORES.dailyLogs];
+    const tx = db.transaction(names, 'readwrite');
+    const qStore = tx.objectStore(STORES.questions);
+    const pStore = tx.objectStore(STORES.progress);
+    const rStore = tx.objectStore(STORES.records);
+    const dStore = tx.objectStore(STORES.dailyLogs);
+    qStore.clear();
+    pStore.clear();
+    rStore.clear();
+    dStore.clear();
+    for (const q of payload.questions ?? []) qStore.put(q);
+    for (const p of payload.progress ?? []) pStore.put(p);
+    for (const r of payload.records ?? []) rStore.put(r);
+    for (const d of payload.dailyLogs ?? []) dStore.put(d);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export function estimateStorageStats(state: LoadedDatabaseState): {
+  questionCount: number;
+  recordCount: number;
+  approxBytes: number;
+} {
+  const serialized = JSON.stringify(state);
+  const approxBytes = new TextEncoder().encode(serialized).length;
+  return {
+    questionCount: state.questions.length,
+    recordCount: state.records.length,
+    approxBytes,
+  };
+}
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<AppSettings>) : {};
+    const theme: 'dark' | 'light' =
+      savedTheme === 'light' || parsed.theme === 'light' ? 'light' : 'dark';
+    return {
+      theme,
+      dailyGoal:
+        typeof parsed.dailyGoal === 'number' && parsed.dailyGoal >= 1
+          ? Math.round(parsed.dailyGoal)
+          : DEFAULT_SETTINGS.dailyGoal,
+      autoRemoveWrongAfter:
+        typeof parsed.autoRemoveWrongAfter === 'number' && parsed.autoRemoveWrongAfter >= 0
+          ? Math.round(parsed.autoRemoveWrongAfter)
+          : DEFAULT_SETTINGS.autoRemoveWrongAfter,
+      shortcutsEnabled:
+        typeof parsed.shortcutsEnabled === 'boolean'
+          ? parsed.shortcutsEnabled
+          : DEFAULT_SETTINGS.shortcutsEnabled,
+      reciteMaskByDefault:
+        typeof parsed.reciteMaskByDefault === 'boolean'
+          ? parsed.reciteMaskByDefault
+          : DEFAULT_SETTINGS.reciteMaskByDefault,
+      fastPracticeMode:
+        typeof parsed.fastPracticeMode === 'boolean'
+          ? parsed.fastPracticeMode
+          : DEFAULT_SETTINGS.fastPracticeMode,
+      fastAutoNextOnCorrect:
+        typeof parsed.fastAutoNextOnCorrect === 'boolean'
+          ? parsed.fastAutoNextOnCorrect
+          : DEFAULT_SETTINGS.fastAutoNextOnCorrect,
+      geminiMode: parsed.geminiMode === 'web' ? 'web' : 'panel',
+      geminiApiKey:
+        typeof parsed.geminiApiKey === 'string'
+          ? parsed.geminiApiKey
+          : DEFAULT_SETTINGS.geminiApiKey,
+      geminiModel:
+        typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
+          ? parsed.geminiModel.trim()
+          : DEFAULT_SETTINGS.geminiModel,
+      geminiBaseUrl:
+        typeof parsed.geminiBaseUrl === 'string'
+          ? parsed.geminiBaseUrl.trim()
+          : DEFAULT_SETTINGS.geminiBaseUrl,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(THEME_STORAGE_KEY, settings.theme);
+    document.documentElement.dataset.theme = settings.theme;
+  } catch {
+    // ignore storage quota errors
+  }
+}
