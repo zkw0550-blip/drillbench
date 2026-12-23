@@ -41,7 +41,11 @@ import {
   syncCurrentQuestionToServer,
   type SyncServerInfo,
 } from '../lib/antigravitySync';
-import { formatDateKey, generateId, normalizeStemFingerprint, triggerDownload } from '../lib/utils';
+import {
+  planQuestionImport,
+  type ImportDuplicateStrategy,
+} from '../lib/questionImportMerge';
+import { formatDateKey, generateId, triggerDownload } from '../lib/utils';
 
 export interface ToastMessage {
   id: string;
@@ -122,8 +126,8 @@ interface AppContextValue {
   // Data Mutations
   addQuestions: (
     newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
-    deduplicate?: boolean,
-  ) => Promise<{ added: number; skipped: number }>;
+    mode?: boolean | ImportDuplicateStrategy,
+  ) => Promise<{ added: number; updated: number; skipped: number }>;
   updateQuestion: (q: Question) => Promise<void>;
   deleteQuestions: (ids: string[]) => Promise<void>;
   batchUpdateQuestions: (
@@ -502,35 +506,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addQuestions = useCallback(
     async (
       newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
-      deduplicate = true,
-    ): Promise<{ added: number; skipped: number }> => {
-      const existingPrints = new Set(
-        questionsRef.current.map((q) => normalizeStemFingerprint(q.stem)),
+      mode: boolean | ImportDuplicateStrategy = 'skip',
+    ): Promise<{ added: number; updated: number; skipped: number }> => {
+      const strategy: ImportDuplicateStrategy =
+        typeof mode === 'boolean' ? (mode ? 'skip' : 'append') : mode;
+      const { toInsert, toUpdate, added, updated, skipped } = planQuestionImport(
+        questionsRef.current,
+        newQs,
+        strategy,
       );
-      const now = Date.now();
-      const toInsert: Question[] = [];
-      let skipped = 0;
 
-      newQs.forEach((raw, idx) => {
-        const fp = normalizeStemFingerprint(raw.stem);
-        if (deduplicate && fp && existingPrints.has(fp)) {
-          skipped += 1;
-          return;
-        }
-        if (fp) existingPrints.add(fp);
-        toInsert.push({
-          ...raw,
-          id: generateId('q'),
-          createdAt: now + idx,
-          updatedAt: now + idx,
+      const toPersist = [...toUpdate, ...toInsert];
+      if (toPersist.length > 0) {
+        await putQuestions(toPersist);
+        const updatedMap = new Map(toUpdate.map((q) => [q.id, q]));
+        setQuestions((prev) => {
+          const next = toUpdate.length > 0 ? prev.map((item) => updatedMap.get(item.id) ?? item) : prev;
+          return toInsert.length > 0 ? [...next, ...toInsert] : next;
         });
-      });
-
-      if (toInsert.length > 0) {
-        await putQuestions(toInsert);
-        setQuestions((prev) => [...prev, ...toInsert]);
       }
-      return { added: toInsert.length, skipped };
+      return { added, updated, skipped };
     },
     [],
   );

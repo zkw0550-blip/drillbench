@@ -15,6 +15,10 @@ import type { Difficulty, ParsedQuestionDraft, QuestionType } from '../../types'
 import { useApp } from '../../store/AppContext';
 import { parseQuestionFile, parseQuestionsFromText } from '../../lib/parsers';
 import { downloadTemplate } from '../../lib/parsers/structuredParser';
+import {
+  planQuestionImport,
+  type ImportDuplicateStrategy,
+} from '../../lib/questionImportMerge';
 import { Modal } from '../common/Modal';
 import { TypeBadge } from '../common/Badges';
 
@@ -49,7 +53,7 @@ function recomputeWarnings(draft: ParsedQuestionDraft): string[] {
 }
 
 export const ImportModal: React.FC = () => {
-  const { importOpen, setImportOpen, addQuestions, notify } = useApp();
+  const { importOpen, setImportOpen, questions, addQuestions, notify } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [dragging, setDragging] = useState(false);
@@ -67,7 +71,7 @@ export const ImportModal: React.FC = () => {
   const [rawText, setRawText] = useState('');
   const [drafts, setDrafts] = useState<ParsedQuestionDraft[]>([]);
   const [onlyWarnings, setOnlyWarnings] = useState(false);
-  const [deduplicate, setDeduplicate] = useState(true);
+  const [duplicateStrategy, setDuplicateStrategy] = useState<ImportDuplicateStrategy>('update');
 
   // Batch defaults
   const [defaultSubject, setDefaultSubject] = useState('');
@@ -230,11 +234,9 @@ export const ImportModal: React.FC = () => {
     });
   };
 
-  const handleConfirmImport = async () => {
-    if (drafts.length === 0) return;
-    setImporting(true);
-    try {
-      const payload = drafts
+  const importPayload = useMemo(
+    () =>
+      drafts
         .filter((d) => d.stem.trim().length > 0)
         .map((d) => ({
           type: d.type,
@@ -247,13 +249,25 @@ export const ImportModal: React.FC = () => {
           tags: d.tags,
           difficulty: d.difficulty,
           source: fileMeta?.name || 'manual-paste',
-        }));
+        })),
+    [drafts, defaultSubject, defaultChapter, fileMeta],
+  );
 
-      const { added, skipped } = await addQuestions(payload, deduplicate);
-      notify(
-        skipped > 0 ? `成功导入 ${added} 道题（跳过 ${skipped} 道重复题）` : `成功导入 ${added} 道题目`,
-        'success',
-      );
+  const importPlan = useMemo(
+    () => planQuestionImport(questions, importPayload, duplicateStrategy),
+    [questions, importPayload, duplicateStrategy],
+  );
+
+  const handleConfirmImport = async () => {
+    if (importPayload.length === 0) return;
+    setImporting(true);
+    try {
+      const { added, updated, skipped } = await addQuestions(importPayload, duplicateStrategy);
+      const parts: string[] = [];
+      if (added > 0) parts.push(`新增 ${added} 题`);
+      if (updated > 0) parts.push(`原地更新 ${updated} 题（已保留错题/收藏/进度）`);
+      if (skipped > 0) parts.push(`跳过 ${skipped} 道重复题`);
+      notify(parts.length > 0 ? `导入完成：${parts.join('，')}` : '未发生题库变更', 'success');
       handleClose();
     } catch (err) {
       notify(err instanceof Error ? err.message : '写入题库失败', 'error');
@@ -291,18 +305,33 @@ export const ImportModal: React.FC = () => {
       footer={
         drafts.length > 0 || fileMeta ? (
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
-              <label className="flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={deduplicate}
-                  onChange={(e) => setDeduplicate(e.target.checked)}
-                  className="accent-[#ffa116]"
-                />
-                自动跳过重复题干
+            <div className="flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+              <label className="flex items-center gap-1.5">
+                <span style={{ color: 'var(--text-muted)' }}>重复题处理：</span>
+                <select
+                  value={duplicateStrategy}
+                  onChange={(e) => setDuplicateStrategy(e.target.value as ImportDuplicateStrategy)}
+                  className="db-input px-2 py-1 text-xs"
+                >
+                  <option value="update">更新已有题（保留错题/收藏/进度）</option>
+                  <option value="skip">跳过已有重复题</option>
+                  <option value="append">全部作为新题导入</option>
+                </select>
               </label>
               <span>
                 共 <strong style={{ color: 'var(--text-primary)' }}>{stats.total}</strong> 题
+                {importPlan.updated > 0 && (
+                  <span style={{ color: 'var(--accent)' }}>
+                    {' '}
+                    · 将原地更新 {importPlan.updated} 题（保留错题/收藏/进度）
+                  </span>
+                )}
+                {importPlan.added > 0 && (
+                  <span style={{ color: 'var(--easy)' }}> · 新增 {importPlan.added} 题</span>
+                )}
+                {importPlan.skipped > 0 && (
+                  <span style={{ color: 'var(--text-muted)' }}> · 跳过 {importPlan.skipped} 题</span>
+                )}
                 {stats.warn > 0 && (
                   <span style={{ color: 'var(--medium)' }}> · {stats.warn} 题存在待确认提示</span>
                 )}
@@ -314,12 +343,18 @@ export const ImportModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={drafts.length === 0 || importing}
+                disabled={(importPlan.added === 0 && importPlan.updated === 0) || importing}
                 onClick={handleConfirmImport}
                 className="db-btn-primary flex items-center gap-1.5 px-4 py-1.5 text-xs"
               >
                 <Check size={14} />
-                {importing ? '导入中...' : `确认导入 ${drafts.length} 题`}
+                {importing
+                  ? '导入中...'
+                  : importPlan.added === 0 && importPlan.updated > 0
+                    ? `确认更新 ${importPlan.updated} 题（保留进度）`
+                    : importPlan.added > 0 && importPlan.updated > 0
+                      ? `确认导入（新增 ${importPlan.added} / 更新 ${importPlan.updated}）`
+                      : `确认导入 ${importPlan.added} 题`}
               </button>
             </div>
           </div>
