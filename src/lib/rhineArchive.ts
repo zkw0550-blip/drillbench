@@ -281,3 +281,180 @@ export function formatStudyHours(totalSeconds: number): {
     breakdown,
   };
 }
+
+export type MatrixBreakdownMode = 'chapter' | 'difficulty' | 'type' | 'wrong';
+
+export interface MatrixSlice {
+  id: string;
+  label: string;
+  count: number;
+  attempted: number;
+  mastered: number;
+  wrongCount: number;
+  accuracy: number; // -1 if unattempted, 0..100
+  pct: number; // share of total (0..100)
+  color: string;
+  questionIds: string[];
+}
+
+export interface MatrixBreakdownResult {
+  mode: MatrixBreakdownMode;
+  total: number;
+  mastered: number;
+  wrongTotal: number;
+  slices: MatrixSlice[];
+}
+
+const MATRIX_PALETTE = [
+  'var(--ink-invert-bg)',
+  'var(--rhine-taupe)',
+  'var(--rhine-lime)',
+  'var(--accent)',
+  'var(--info)',
+  '#6e737b',
+];
+
+function summarizeGroup(
+  id: string,
+  label: string,
+  list: Question[],
+  progressMap: Record<string, QuestionProgress>,
+  total: number,
+  color: string,
+): MatrixSlice {
+  let attempted = 0;
+  let mastered = 0;
+  let wrongCount = 0;
+  let totalAttempts = 0;
+  let correctAttempts = 0;
+
+  for (const q of list) {
+    const p = progressMap[q.id];
+    if (p && p.attempts > 0) {
+      attempted += 1;
+      totalAttempts += p.attempts;
+      correctAttempts += p.correctCount;
+      if (p.lastResult === 'correct') mastered += 1;
+    }
+    if (p?.inWrongBook) wrongCount += 1;
+  }
+
+  return {
+    id,
+    label,
+    count: list.length,
+    attempted,
+    mastered,
+    wrongCount,
+    accuracy: totalAttempts > 0 ? Math.round((correctAttempts / totalAttempts) * 100) : -1,
+    pct: total > 0 ? Math.round((list.length / total) * 100) : 0,
+    color,
+    questionIds: list.map((q) => q.id),
+  };
+}
+
+export function buildMatrixBreakdown(
+  questions: Question[],
+  progressMap: Record<string, QuestionProgress>,
+  mode: MatrixBreakdownMode,
+): MatrixBreakdownResult {
+  if (questions.length === 0) {
+    return { mode, total: 0, mastered: 0, wrongTotal: 0, slices: [] };
+  }
+
+  const computeTotals = (pool: Question[]) => {
+    let mastered = 0;
+    let wrongTotal = 0;
+    for (const q of pool) {
+      const p = progressMap[q.id];
+      if (p?.lastResult === 'correct') mastered += 1;
+      if (p?.inWrongBook) wrongTotal += 1;
+    }
+    return { mastered, wrongTotal };
+  };
+
+  if (mode === 'difficulty') {
+    const groups: Array<{ id: string; label: string; color: string; list: Question[] }> = [
+      { id: 'diff:easy', label: '简单', color: 'var(--rhine-lime)', list: [] },
+      { id: 'diff:medium', label: '中等', color: 'var(--rhine-taupe)', list: [] },
+      { id: 'diff:hard', label: '困难', color: 'var(--ink-invert-bg)', list: [] },
+    ];
+    for (const q of questions) {
+      if (q.difficulty === 'easy') groups[0].list.push(q);
+      else if (q.difficulty === 'hard') groups[2].list.push(q);
+      else groups[1].list.push(q);
+    }
+    const { mastered, wrongTotal } = computeTotals(questions);
+    const slices = groups
+      .filter((g) => g.list.length > 0)
+      .map((g) => summarizeGroup(g.id, g.label, g.list, progressMap, questions.length, g.color));
+    return { mode, total: questions.length, mastered, wrongTotal, slices };
+  }
+
+  if (mode === 'type') {
+    const groups: Array<{ id: string; label: string; color: string; list: Question[] }> = [
+      { id: 'type:single', label: '单选题', color: 'var(--ink-invert-bg)', list: [] },
+      { id: 'type:multiple', label: '多选题', color: 'var(--accent)', list: [] },
+      { id: 'type:boolean', label: '判断题', color: 'var(--rhine-taupe)', list: [] },
+    ];
+    for (const q of questions) {
+      if (q.type === 'multiple') groups[1].list.push(q);
+      else if (q.type === 'boolean') groups[2].list.push(q);
+      else groups[0].list.push(q);
+    }
+    const { mastered, wrongTotal } = computeTotals(questions);
+    const slices = groups
+      .filter((g) => g.list.length > 0)
+      .map((g) => summarizeGroup(g.id, g.label, g.list, progressMap, questions.length, g.color));
+    return { mode, total: questions.length, mastered, wrongTotal, slices };
+  }
+
+  const pool =
+    mode === 'wrong' ? questions.filter((q) => Boolean(progressMap[q.id]?.inWrongBook)) : questions;
+  if (pool.length === 0) {
+    return { mode, total: 0, mastered: 0, wrongTotal: 0, slices: [] };
+  }
+
+  const chapterSet = new Set(pool.map((q) => q.chapter.trim()).filter(Boolean));
+  const subjectSet = new Set(pool.map((q) => q.subject.trim()).filter(Boolean));
+  const map = new Map<string, Question[]>();
+  for (const q of pool) {
+    const key =
+      chapterSet.size >= 2
+        ? q.chapter.trim() || '未分章节'
+        : subjectSet.size >= 2
+          ? q.subject.trim() || '未分类科目'
+          : q.tags.find((t) => t.trim())?.trim() || q.chapter.trim() || q.subject.trim() || '综合题库';
+    const list = map.get(key);
+    if (list) list.push(q);
+    else map.set(key, [q]);
+  }
+
+  const sortedEntries = Array.from(map.entries()).sort((a, b) => {
+    if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+    return compareSectorTitles(a[0], b[0]);
+  });
+
+  const topEntries = sortedEntries.slice(0, 5);
+  const restEntries = sortedEntries.slice(5);
+  if (restEntries.length === 1) {
+    topEntries.push(restEntries[0]);
+  } else if (restEntries.length > 1) {
+    topEntries.push(['其他章节', restEntries.flatMap(([, list]) => list)]);
+  }
+
+  const { mastered, wrongTotal } = computeTotals(pool);
+  const prefix = mode === 'wrong' ? 'wrong:' : 'chapter:';
+  const slices = topEntries.map(([label, list], idx) =>
+    summarizeGroup(
+      `${prefix}${label}`,
+      label,
+      list,
+      progressMap,
+      pool.length,
+      MATRIX_PALETTE[idx % MATRIX_PALETTE.length],
+    ),
+  );
+
+  return { mode, total: pool.length, mastered, wrongTotal, slices };
+}

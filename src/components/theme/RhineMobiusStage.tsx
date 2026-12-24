@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { BarChart3, Play } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, Dna, Play } from 'lucide-react';
 import type { ArchiveSectorNode } from '../../lib/rhineArchive';
 
 interface Vec3 {
@@ -15,6 +15,7 @@ interface RhineMobiusStageProps {
   selectedId?: string | null;
   onSelectSector?: (sector: ArchiveSectorNode) => void;
   onStartPrimary?: () => void;
+  onToggleMatrix?: () => void;
   onToggleAnalysis?: () => void;
   className?: string;
 }
@@ -82,13 +83,27 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
   selectedId = null,
   onSelectSector,
   onStartPrimary,
+  onToggleMatrix,
   onToggleAnalysis,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pointerRef = useRef({ x: 0, y: 0 });
+  const holdTimerRef = useRef<number | null>(null);
+  const holdFiredRef = useRef(false);
+  const [holding, setHolding] = useState(false);
   const visibleSectors = useMemo(() => sectors.slice(0, 6), [sectors]);
+
+  const cancelHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHolding(false);
+  };
+
+  useEffect(() => () => cancelHold(), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -455,33 +470,85 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
             );
           })}
 
-          {/* Center Interactive Hub */}
+          {/* Center Interactive Hub (Tap: Drill / Hold 0.7s: Switch to 02 MATRIX) */}
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
             <button
               type="button"
-              onClick={onStartPrimary}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-[2px] border px-3 py-1.5 font-mono-code text-[11px] font-bold tracking-[0.12em] uppercase shadow-md transition-transform hover:scale-105"
+              onPointerDown={() => {
+                if (!onToggleMatrix) return;
+                holdFiredRef.current = false;
+                setHolding(true);
+                holdTimerRef.current = window.setTimeout(() => {
+                  holdFiredRef.current = true;
+                  holdTimerRef.current = null;
+                  setHolding(false);
+                  onToggleMatrix();
+                }, 700);
+              }}
+              onPointerUp={cancelHold}
+              onPointerLeave={cancelHold}
+              onPointerCancel={cancelHold}
+              onClick={() => {
+                if (holdFiredRef.current) {
+                  holdFiredRef.current = false;
+                  return;
+                }
+                onStartPrimary?.();
+              }}
+              className="pointer-events-auto relative flex items-center gap-1.5 overflow-hidden rounded-[2px] border px-3.5 py-1.5 font-mono-code text-[11px] font-bold tracking-[0.14em] uppercase shadow-md transition-transform hover:scale-105"
               style={{
                 background: 'var(--ink-invert-bg)',
                 color: 'var(--ink-invert-fg)',
-                borderColor: 'var(--border-strong)',
+                borderColor: holding ? 'var(--accent)' : 'var(--border-strong)',
               }}
-              title="点击开始刷题"
+              title="轻点开始刷题 · 长按 0.7 秒切换至知识矩阵 (DNA)"
             >
               <Play size={11} /> DRILL
+              <span
+                className="pointer-events-none absolute bottom-0 left-0 h-[2px]"
+                style={{
+                  width: holding ? '100%' : '0%',
+                  background: 'var(--accent)',
+                  transition: holding ? 'width 700ms linear' : 'width 120ms ease',
+                }}
+              />
             </button>
-            <button
-              type="button"
-              onClick={onToggleAnalysis}
-              className="pointer-events-auto flex items-center gap-1 rounded-[1px] border px-2 py-0.5 font-mono-code text-[9px] tracking-[0.1em] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-              style={{
-                borderColor: 'var(--border)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-muted)',
-              }}
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+              {onToggleMatrix && (
+                <button
+                  type="button"
+                  onClick={onToggleMatrix}
+                  className="flex items-center gap-1 rounded-[1px] border px-2 py-0.5 font-mono-code text-[9px] tracking-[0.08em] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  style={{
+                    borderColor: 'var(--border)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <Dna size={10} /> 02 MATRIX
+                </button>
+              )}
+              {onToggleAnalysis && (
+                <button
+                  type="button"
+                  onClick={onToggleAnalysis}
+                  className="flex items-center gap-1 rounded-[1px] border px-2 py-0.5 font-mono-code text-[9px] tracking-[0.08em] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  style={{
+                    borderColor: 'var(--border)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <BarChart3 size={10} /> 03 ANALYSIS
+                </button>
+              )}
+            </div>
+            <span
+              className="font-mono-code text-[9px] tracking-[0.08em]"
+              style={{ color: 'var(--text-muted)', opacity: 0.78 }}
             >
-              <BarChart3 size={10} /> 切换至暗室分析 · ANALYSIS
-            </button>
+              长按环心切换至知识矩阵 · 键盘 1/2/3 切幕
+            </span>
           </div>
         </>
       )}

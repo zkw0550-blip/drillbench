@@ -56,7 +56,13 @@ export const App: React.FC = () => {
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopNav />
 
-        <main className="mx-auto w-full max-w-[1480px] flex-1 px-3 py-5 sm:px-5">
+        <main
+          className={
+            activeView === 'dashboard'
+              ? 'flex w-full flex-1 flex-col lg:h-[calc(100vh-57px)] lg:overflow-hidden'
+              : 'mx-auto w-full max-w-[1480px] flex-1 px-3 py-5 sm:px-5'
+          }
+        >
           {activeView === 'dashboard' && <DashboardPage />}
           {activeView === 'bank' && <BankPage />}
           {activeView === 'practice' && <PracticePage />}
@@ -68,14 +74,16 @@ export const App: React.FC = () => {
           {activeView === 'history' && <HistoryPage />}
         </main>
 
-        <footer
-          className="border-t px-4 py-3 text-center"
-          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
-        >
-          <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
-            RHINE LAB RESEARCH TERMINAL // {settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB
-          </div>
-        </footer>
+        {activeView !== 'dashboard' && (
+          <footer
+            className="border-t px-4 py-3 text-center"
+            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+          >
+            <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
+              RHINE LAB RESEARCH TERMINAL // {settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB
+            </div>
+          </footer>
+        )}
       </div>
 
       {/* Global Modals & Theme Console */}

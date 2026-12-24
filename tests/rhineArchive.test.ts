@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DailyActivity, Question, QuestionProgress } from '../src/types';
 import {
   buildArchiveSectors,
+  buildMatrixBreakdown,
   buildRecentArchiveMatrix,
   buildThirtyDayBars,
   formatStudyHours,
@@ -168,6 +169,55 @@ describe('rhineArchive', () => {
         unit: 'h',
         breakdown: '1 天 01 小时 00 分钟',
       });
+    });
+  });
+
+  describe('buildMatrixBreakdown', () => {
+    const questions = [
+      makeQuestion('q1', { chapter: '第1章', type: 'single', difficulty: 'easy' }),
+      makeQuestion('q2', { chapter: '第1章', type: 'multiple', difficulty: 'medium' }),
+      makeQuestion('q3', { chapter: '第2章', type: 'boolean', difficulty: 'hard' }),
+      makeQuestion('q4', { chapter: '第3章', type: 'single', difficulty: 'medium' }),
+    ];
+    const progress: Record<string, QuestionProgress> = {
+      q1: makeProgress('q1', { attempts: 1, correctCount: 1, lastResult: 'correct' }),
+      q2: makeProgress('q2', { attempts: 2, correctCount: 1, wrongCount: 1, lastResult: 'wrong', inWrongBook: true }),
+      q3: makeProgress('q3', { attempts: 1, correctCount: 0, wrongCount: 1, lastResult: 'wrong', inWrongBook: true }),
+    };
+
+    it('groups by chapter with accurate totals and mastery', () => {
+      const res = buildMatrixBreakdown(questions, progress, 'chapter');
+      expect(res.total).toBe(4);
+      expect(res.mastered).toBe(1);
+      expect(res.wrongTotal).toBe(2);
+      expect(res.slices[0]).toMatchObject({ label: '第1章', count: 2, pct: 50, mastered: 1, wrongCount: 1 });
+    });
+
+    it('groups by difficulty and question type', () => {
+      const diff = buildMatrixBreakdown(questions, progress, 'difficulty');
+      expect(diff.slices.map((s) => ({ label: s.label, count: s.count }))).toEqual([
+        { label: '简单', count: 1 },
+        { label: '中等', count: 2 },
+        { label: '困难', count: 1 },
+      ]);
+
+      const typ = buildMatrixBreakdown(questions, progress, 'type');
+      expect(typ.slices.map((s) => ({ label: s.label, count: s.count }))).toEqual([
+        { label: '单选题', count: 2 },
+        { label: '多选题', count: 1 },
+        { label: '判断题', count: 1 },
+      ]);
+    });
+
+    it('filters wrong-book items when mode is wrong and returns empty when none exist', () => {
+      const wrong = buildMatrixBreakdown(questions, progress, 'wrong');
+      expect(wrong.total).toBe(2);
+      expect(wrong.wrongTotal).toBe(2);
+      expect(wrong.slices.map((s) => s.label)).toEqual(['第1章', '第2章']);
+
+      const none = buildMatrixBreakdown(questions, {}, 'wrong');
+      expect(none.total).toBe(0);
+      expect(none.slices).toEqual([]);
     });
   });
 });
