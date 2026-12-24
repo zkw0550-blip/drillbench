@@ -25,16 +25,19 @@ export const App: React.FC = () => {
   if (!ready) {
     return (
       <div
-        className="flex min-h-screen items-center justify-center text-sm"
-        style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)' }}
+        className="flex min-h-screen flex-col items-center justify-center gap-2 text-xs"
+        style={{ background: 'transparent', color: 'var(--text-secondary)' }}
       >
-        正在初始化本地题库工作台...
+        <div className="rhine-micro" style={{ color: 'var(--accent)' }}>
+          RHINE LAB // INITIALIZING
+        </div>
+        <div>正在初始化本地研习终端...</div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ background: 'var(--bg-canvas)' }}>
+    <div className="flex min-h-screen flex-col" style={{ background: 'transparent' }}>
       <TopNav />
 
       <main className="mx-auto w-full max-w-[1480px] flex-1 px-3 py-5 sm:px-5">
@@ -48,6 +51,15 @@ export const App: React.FC = () => {
         {activeView === 'favorites' && <FavoritesPage />}
         {activeView === 'history' && <HistoryPage />}
       </main>
+
+      <footer
+        className="border-t px-4 py-3 text-center"
+        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+      >
+        <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
+          RHINE LAB RESEARCH TERMINAL · DRILLBENCH ENGINE · LOCAL INDEXEDDB
+        </div>
+      </footer>
 
       {/* Global Modals */}
       <ImportModal />
@@ -79,10 +91,11 @@ export const App: React.FC = () => {
             return (
               <div
                 key={t.id}
-                className="pointer-events-auto flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs shadow-lg"
+                className="pointer-events-auto flex items-center gap-2.5 rounded-[3px] border border-l-[3px] px-3.5 py-2.5 text-xs shadow-lg"
                 style={{
                   background: 'var(--bg-surface)',
-                  borderColor: color,
+                  borderColor: 'var(--border)',
+                  borderLeftColor: color,
                   color: 'var(--text-primary)',
                 }}
               >

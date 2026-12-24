@@ -493,7 +493,7 @@ export const ExamPage: React.FC = () => {
                 type="checkbox"
                 checked={shuffleQuestions}
                 onChange={(e) => setShuffleQuestions(e.target.checked)}
-                className="accent-[#ffa116]"
+                className="accent-[var(--accent)]"
               />
               随机打乱题目顺序
             </label>
@@ -502,7 +502,7 @@ export const ExamPage: React.FC = () => {
                 type="checkbox"
                 checked={shuffleOptions}
                 onChange={(e) => setShuffleOptions(e.target.checked)}
-                className="accent-[#ffa116]"
+                className="accent-[var(--accent)]"
               />
               随机打乱选项顺序（非判断题）
             </label>

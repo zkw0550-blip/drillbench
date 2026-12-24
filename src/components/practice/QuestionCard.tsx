@@ -110,6 +110,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono-code text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+            <span className="rhine-micro mr-1" style={{ color: 'var(--text-muted)' }}>SPECIMEN //</span>
             {index + 1} / {total}
           </span>
           <TypeBadge type={question.type} />
@@ -130,11 +131,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             <button
               type="button"
               onClick={onAskGemini}
-              className="flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors hover:opacity-90"
+              className="flex h-8 items-center gap-1 rounded-[3px] border px-2 text-xs font-medium transition-colors hover:opacity-90"
               style={{
-                borderColor: 'rgba(129, 140, 248, 0.5)',
-                background: 'rgba(99, 102, 241, 0.14)',
-                color: '#a5b4fc',
+                borderColor: 'var(--info)',
+                background: 'var(--info-soft)',
+                color: 'var(--info)',
               }}
               title="同步给 Antigravity 或发给 Gemini 解析 (G)"
             >
@@ -255,7 +256,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   borderColor = 'var(--success)';
                   background = 'var(--success-soft)';
                   keyBg = 'var(--success)';
-                  keyColor = '#0b140d';
+                  keyColor = '#ffffff';
                   keyBorder = 'var(--success)';
                 } else if (isSelected && !isCorrectOpt) {
                   borderColor = 'var(--hard)';
@@ -268,7 +269,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 borderColor = 'var(--accent)';
                 background = 'var(--accent-soft)';
                 keyBg = 'var(--accent)';
-                keyColor = '#111317';
+                keyColor = 'var(--accent-fg)';
                 keyBorder = 'var(--accent)';
               }
 
@@ -281,13 +282,13 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   disabled={!clickable}
                   onClick={() => clickable && onSelectOption(opt.key)}
                   className={cn(
-                    'flex min-h-[46px] w-full items-start gap-3 rounded-lg border px-3.5 py-3 text-left transition-all',
+                    'flex min-h-[46px] w-full items-start gap-3 rounded-[3px] border px-3.5 py-3 text-left transition-all',
                     clickable && 'cursor-pointer hover:border-[var(--accent)]',
                   )}
                   style={{ borderColor, background }}
                 >
                   <span
-                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono-code text-xs font-bold transition-colors"
+                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] font-mono-code text-xs font-bold transition-colors"
                     style={{
                       background: keyBg,
                       color: keyColor,
@@ -323,9 +324,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             {fastMode && question.type !== 'multiple' ? (
               <span
-                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-2 text-xs font-semibold"
                 style={{
-                  borderColor: 'rgba(255, 161, 22, 0.45)',
+                  borderColor: 'var(--accent)',
                   background: 'var(--accent-soft)',
                   color: 'var(--accent)',
                 }}
@@ -363,9 +364,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             {fastMode && question.type !== 'multiple' ? (
               <span
-                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-2 text-xs font-semibold"
                 style={{
-                  borderColor: 'rgba(255, 161, 22, 0.45)',
+                  borderColor: 'var(--accent)',
                   background: 'var(--accent-soft)',
                   color: 'var(--accent)',
                 }}

@@ -22,7 +22,7 @@ export const THEME_STORAGE_KEY = 'drillbench_theme';
 export const INITIALIZED_STORAGE_KEY = 'drillbench_initialized';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'dark',
+  theme: 'light',
   dailyGoal: 20,
   autoRemoveWrongAfter: 2,
   shortcutsEnabled: true,

@@ -557,7 +557,7 @@ export const PracticePage: React.FC = () => {
                   clearAutoNextTimer();
                   updateSettings({ fastPracticeMode: e.target.checked });
                 }}
-                className="accent-[#ffa116]"
+                className="accent-[var(--accent)]"
               />
               <Zap size={13} />
               快刷模式（单选/判断点选即判分，无需确认）
@@ -574,7 +574,7 @@ export const PracticePage: React.FC = () => {
                   clearAutoNextTimer();
                   updateSettings({ fastAutoNextOnCorrect: e.target.checked });
                 }}
-                className="accent-[#ffa116]"
+                className="accent-[var(--accent)]"
               />
               答对自动跳下一题（答错停留看解析）
             </label>

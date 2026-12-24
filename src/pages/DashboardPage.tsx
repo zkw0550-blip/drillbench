@@ -69,103 +69,126 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Hero / Daily Goal Banner */}
+      {/* Hero / Rhine Lab Research Dossier Banner */}
       <div
-        className="db-card flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+        className="db-card overflow-hidden"
         style={{
           background:
             'linear-gradient(125deg, var(--bg-surface) 0%, var(--bg-elevated) 100%)',
         }}
       >
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg font-bold tracking-tight">极客刷题工作台</h1>
-            <span
-              className="rounded-full px-2 py-0.5 font-mono-code text-[11px] font-semibold"
-              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-            >
-              本地离线存储 · PDF 直导
-            </span>
-          </div>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            今日已完成{' '}
-            <strong className="font-mono-code" style={{ color: 'var(--text-primary)' }}>
-              {todayActivity.attempts}
-            </strong>{' '}
-            / {settings.dailyGoal} 题（学习 {formatDurationHuman(todayActivity.studySeconds)}）
-            {dueQuestionIds.length > 0 && ` · 有 ${dueQuestionIds.length} 道待间隔复习`}
-          </p>
-          <div className="flex max-w-md items-center gap-2.5 pt-1">
-            <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--border)' }}>
-              <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{
-                  width: `${goalPct}%`,
-                  background: goalPct >= 100 ? 'var(--success)' : 'var(--accent)',
-                }}
-              />
+        <div className="rhine-stripe" />
+        <div className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3 pb-0.5">
+              <span className="rhine-micro" style={{ color: 'var(--text-muted)' }}>
+                RHINE LAB // BIO-PSYCHOLOGY TERMINAL
+              </span>
+              <span
+                className="rhine-micro inline-flex items-center gap-1.5"
+                style={{ color: 'var(--easy)' }}
+              >
+                <span
+                  className="h-1.5 w-1.5 animate-pulse rounded-full"
+                  style={{ background: 'var(--easy)' }}
+                />
+                LOCAL-DB ONLINE
+              </span>
             </div>
-            <span
-              className="font-mono-code text-xs font-semibold"
-              style={{ color: goalPct >= 100 ? 'var(--success)' : 'var(--accent)' }}
-            >
-              {goalPct}%
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">莱茵生命 · 研习终端</h1>
+              <span
+                className="rounded-[2px] border px-2 py-0.5 font-mono-code text-[10px] font-semibold tracking-wider uppercase"
+                style={{
+                  borderColor: 'var(--accent)',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                OFFLINE // LOCAL-DB
+              </span>
+            </div>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              今日已完成{' '}
+              <strong className="font-mono-code" style={{ color: 'var(--text-primary)' }}>
+                {todayActivity.attempts}
+              </strong>{' '}
+              / {settings.dailyGoal} 题（学习 {formatDurationHuman(todayActivity.studySeconds)}）
+              {dueQuestionIds.length > 0 && ` · 有 ${dueQuestionIds.length} 道待间隔复习`}
+            </p>
+            <div className="flex max-w-md items-center gap-2.5 pt-1">
+              <div className="h-2 flex-1 overflow-hidden rounded-[2px]" style={{ background: 'var(--border)' }}>
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{
+                    width: `${goalPct}%`,
+                    background: goalPct >= 100 ? 'var(--success)' : 'var(--accent)',
+                  }}
+                />
+              </div>
+              <span
+                className="font-mono-code text-xs font-semibold"
+                style={{ color: goalPct >= 100 ? 'var(--success)' : 'var(--accent)' }}
+              >
+                {goalPct}%
+              </span>
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => launchSession({ target: 'practice', order: 'unattempted', autoStart: true })}
-            className="db-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs"
-          >
-            <PenLine size={14} /> 开始刷题
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              launchSession({
-                target: 'practice',
-                order: 'unattempted',
-                autoStart: true,
-                fastMode: true,
-                label: '极速快刷',
-              })
-            }
-            className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
-            style={{ borderColor: 'rgba(255, 161, 22, 0.5)', color: 'var(--accent)' }}
-          >
-            <Zap size={14} /> 快刷模式
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('review')}
-            className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-          >
-            <BrainCircuit size={14} /> 今日复习 ({dueQuestionIds.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('exam')}
-            className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-          >
-            <Timer size={14} /> 模拟考试
-          </button>
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-          >
-            <FileUp size={14} /> 导入 PDF
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => launchSession({ target: 'practice', order: 'unattempted', autoStart: true })}
+              className="db-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs"
+            >
+              <PenLine size={14} /> 开始刷题
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                launchSession({
+                  target: 'practice',
+                  order: 'unattempted',
+                  autoStart: true,
+                  fastMode: true,
+                  label: '极速快刷',
+                })
+              }
+              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+              style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+            >
+              <Zap size={14} /> 快刷模式
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('review')}
+              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+            >
+              <BrainCircuit size={14} /> 今日复习 ({dueQuestionIds.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('exam')}
+              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+            >
+              <Timer size={14} /> 模拟考试
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+            >
+              <FileUp size={14} /> 导入 PDF
+            </button>
+          </div>
         </div>
       </div>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="db-card p-4">
+          <div className="rhine-micro mb-1" style={{ color: 'var(--text-muted)' }}>01 // COVERAGE</div>
           <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
             <span>题库覆盖进度</span>
             <Target size={15} style={{ color: 'var(--info)' }} />
@@ -182,6 +205,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="db-card p-4">
+          <div className="rhine-micro mb-1" style={{ color: 'var(--text-muted)' }}>02 // ACCURACY</div>
           <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
             <span>综合正确率</span>
             <TrendingUp size={15} style={{ color: 'var(--success)' }} />
@@ -200,6 +224,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="db-card p-4">
+          <div className="rhine-micro mb-1" style={{ color: 'var(--text-muted)' }}>04 // STREAK</div>
           <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
             <span>连续打卡</span>
             <Flame size={15} style={{ color: 'var(--accent)' }} />
@@ -216,6 +241,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="db-card p-4">
+          <div className="rhine-micro mb-1" style={{ color: 'var(--text-muted)' }}>03 // WRONG LOG</div>
           <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
             <span>待攻克任务</span>
             <AlertTriangle size={15} style={{ color: 'var(--hard)' }} />

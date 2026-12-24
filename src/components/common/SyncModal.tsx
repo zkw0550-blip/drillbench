@@ -297,7 +297,7 @@ export const SyncModal: React.FC = () => {
                     disabled={busyAction !== null}
                     onClick={() => void handlePull()}
                     className="rounded-md px-3 py-1.5 text-xs font-semibold text-white"
-                    style={{ background: 'var(--accent)', color: '#111317' }}
+                    style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
                     {busyAction === 'pull' ? '拉取中...' : '确认拉取并覆盖'}
                   </button>

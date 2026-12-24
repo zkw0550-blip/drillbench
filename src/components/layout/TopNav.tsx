@@ -16,7 +16,6 @@ import {
   Smartphone,
   Star,
   Sun,
-  Terminal,
   Timer,
   X,
 } from 'lucide-react';
@@ -89,22 +88,36 @@ export const TopNav: React.FC = () => {
         borderColor: 'var(--border)',
       }}
     >
+      <div className="rhine-stripe" />
       <div className="mx-auto flex h-[54px] max-w-[1480px] items-center justify-between gap-2 px-3 sm:px-5">
         {/* Left: Brand + Desktop Nav */}
         <div className="flex min-w-0 items-center gap-1 lg:gap-2">
           <button
             type="button"
             onClick={() => handleNav('dashboard')}
-            className="mr-2 flex shrink-0 items-center gap-2 rounded-md px-1 py-1 transition-opacity hover:opacity-85"
+            className="mr-2 flex shrink-0 items-center gap-2 rounded-[3px] px-1 py-1 transition-opacity hover:opacity-85"
           >
             <span
-              className="flex h-7 w-7 items-center justify-center rounded-md font-bold"
-              style={{ background: 'var(--accent)', color: '#111317' }}
+              className="flex h-7 w-7 items-center justify-center rounded-[2px]"
+              style={{ background: '#1a1e24', border: '1px solid var(--border-strong)' }}
             >
-              <Terminal size={16} />
+              <svg width="20" height="20" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+                <circle cx="64" cy="60" r="34" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.88" />
+                <line x1="64" y1="14" x2="64" y2="34" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
+                <line x1="64" y1="86" x2="64" y2="106" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
+                <line x1="18" y1="60" x2="38" y2="60" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
+                <line x1="90" y1="60" x2="110" y2="60" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
+                <polygon points="64,37 87,60 64,83 41,60" stroke="#c99738" strokeWidth="6" />
+                <circle cx="64" cy="60" r="10" fill="#d95326" />
+              </svg>
             </span>
-            <span className="font-mono-code text-sm font-bold tracking-tight">
-              Drill<span style={{ color: 'var(--accent)' }}>Bench</span>
+            <span className="flex flex-col items-start leading-none">
+              <span className="font-mono-code text-sm font-bold tracking-tight">
+                Drill<span style={{ color: 'var(--accent)' }}>Bench</span>
+              </span>
+              <span className="rhine-micro mt-0.5 text-[8px]" style={{ color: 'var(--text-muted)' }}>
+                RHINE LAB // RESEARCH
+              </span>
             </span>
           </button>
 
@@ -118,7 +131,7 @@ export const TopNav: React.FC = () => {
                   type="button"
                   onClick={() => handleNav(item.id)}
                   className={cn(
-                    'relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap',
+                    'relative flex items-center gap-1.5 rounded-[2px] px-2.5 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap',
                   )}
                   style={{
                     color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -129,10 +142,10 @@ export const TopNav: React.FC = () => {
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className="rounded-full px-1.5 py-[1px] text-[10px] font-bold leading-tight text-[#111317]"
+                      className="rounded-[2px] px-1.5 py-[1px] text-[10px] font-bold leading-tight"
                       style={{
                         background: item.badgeColor,
-                        color: item.badgeColor === 'var(--hard)' ? '#fff' : '#111317',
+                        color: item.badgeColor === 'var(--hard)' ? '#fff' : 'var(--accent-fg)',
                       }}
                     >
                       {item.badge > 99 ? '99+' : item.badge}
@@ -140,7 +153,7 @@ export const TopNav: React.FC = () => {
                   )}
                   {isActive && (
                     <span
-                      className="absolute right-2 -bottom-[9px] left-2 h-[2px] rounded-full"
+                      className="absolute right-1 -bottom-[9px] left-1 h-[2px]"
                       style={{ background: 'var(--accent)' }}
                     />
                   )}
@@ -157,7 +170,7 @@ export const TopNav: React.FC = () => {
             type="button"
             onClick={() => handleNav('dashboard')}
             title="今日刷题目标"
-            className="hidden items-center gap-2 rounded-full border px-2.5 py-1 text-xs lg:flex"
+            className="hidden items-center gap-2 rounded-[2px] border px-2.5 py-1 text-xs lg:flex"
             style={{
               borderColor: 'var(--border)',
               background: 'var(--bg-elevated)',
@@ -168,11 +181,11 @@ export const TopNav: React.FC = () => {
               {todayActivity.attempts}/{settings.dailyGoal}
             </span>
             <span
-              className="h-1.5 w-10 overflow-hidden rounded-full"
+              className="h-1.5 w-10 overflow-hidden rounded-[1px]"
               style={{ background: 'var(--border)' }}
             >
               <span
-                className="block h-full rounded-full transition-all duration-300"
+                className="block h-full transition-all duration-300"
                 style={{
                   width: `${goalPct}%`,
                   background: goalPct >= 100 ? 'var(--success)' : 'var(--accent)',
@@ -186,9 +199,9 @@ export const TopNav: React.FC = () => {
             <button
               type="button"
               onClick={() => setSyncModalOpen(true)}
-              className="flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
+              className="flex h-8 items-center gap-1.5 rounded-[3px] border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
               style={{
-                borderColor: 'rgba(44, 187, 93, 0.45)',
+                borderColor: 'var(--easy)',
                 color: 'var(--text-secondary)',
               }}
               title="平板局域网访问与 Antigravity 实时同步"
@@ -206,7 +219,7 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-[var(--bg-hover)]"
+            className="flex h-8 items-center gap-1.5 rounded-[3px] border px-2.5 text-xs transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             title="全局搜索题目 (Ctrl+K)"
           >
@@ -232,7 +245,7 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setShortcutsOpen(true)}
-            className="hidden h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)] sm:flex"
+            className="hidden h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)] sm:flex"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             title="快捷键说明 (?)"
           >
@@ -243,9 +256,9 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-            title={settings.theme === 'dark' ? '切换浅色主题' : '切换极客深色主题'}
+            title={settings.theme === 'dark' ? '切换莱茵洁净白主题' : '切换孤星暗室主题'}
           >
             {settings.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
@@ -254,7 +267,7 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+            className="flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             title="设置与数据备份"
           >
@@ -265,7 +278,7 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex h-8 w-8 items-center justify-center rounded-md border xl:hidden"
+            className="flex h-8 w-8 items-center justify-center rounded-[3px] border xl:hidden"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             aria-label="展开导航菜单"
           >
@@ -288,7 +301,7 @@ export const TopNav: React.FC = () => {
                 key={`strip-${item.id}`}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors"
+                className="flex shrink-0 items-center gap-1.5 rounded-[2px] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors"
                 style={{
                   background: isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)',
                   color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
@@ -299,10 +312,10 @@ export const TopNav: React.FC = () => {
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
                   <span
-                    className="rounded-full px-1 text-[10px] font-bold leading-tight"
+                    className="rounded-[2px] px-1 text-[10px] font-bold leading-tight"
                     style={{
                       background: item.badgeColor,
-                      color: item.badgeColor === 'var(--hard)' ? '#fff' : '#111317',
+                      color: item.badgeColor === 'var(--hard)' ? '#fff' : 'var(--accent-fg)',
                     }}
                   >
                     {item.badge > 99 ? '99+' : item.badge}
@@ -329,7 +342,7 @@ export const TopNav: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => handleNav(item.id)}
-                  className="flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium"
+                  className="flex items-center justify-center gap-1.5 rounded-[2px] border px-2 py-2 text-xs font-medium"
                   style={{
                     borderColor: isActive ? 'var(--accent)' : 'var(--border-subtle)',
                     background: isActive ? 'var(--accent-soft)' : 'var(--bg-elevated)',
@@ -340,10 +353,10 @@ export const TopNav: React.FC = () => {
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className="rounded-full px-1 text-[10px] font-bold"
+                      className="rounded-[2px] px-1 text-[10px] font-bold"
                       style={{
                         background: item.badgeColor,
-                        color: item.badgeColor === 'var(--hard)' ? '#fff' : '#111317',
+                        color: item.badgeColor === 'var(--hard)' ? '#fff' : 'var(--accent-fg)',
                       }}
                     >
                       {item.badge}

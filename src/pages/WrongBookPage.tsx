@@ -195,7 +195,7 @@ export const WrongBookPage: React.FC = () => {
               type="checkbox"
               checked={onlyFrequent}
               onChange={(e) => setOnlyFrequent(e.target.checked)}
-              className="accent-[#ffa116]"
+              className="accent-[var(--accent)]"
             />
             仅高频错题 (≥2次)
           </label>

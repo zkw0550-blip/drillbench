@@ -1,6 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#0f1115"/>
-  <rect x="8" y="8" width="112" height="112" rx="22" fill="#161920" stroke="#2b313e" stroke-width="3"/>
-  <path d="M36 44L58 64L36 84" fill="none" stroke="#ffa116" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="66" y1="84" x2="94" y2="84" stroke="#eff1f6" stroke-width="11" stroke-linecap="round"/>
+  <rect width="128" height="128" rx="14" fill="#faf8f3"/>
+  <rect x="8" y="8" width="112" height="112" rx="8" fill="#1a1e24"/>
+  <!-- Outer orbital reticle -->
+  <circle cx="64" cy="58" r="32" fill="none" stroke="#faf8f3" stroke-width="2.5" stroke-opacity="0.88"/>
+  <!-- Precision crosshairs -->
+  <line x1="64" y1="18" x2="64" y2="33" stroke="#faf8f3" stroke-width="2.5" stroke-opacity="0.7"/>
+  <line x1="64" y1="83" x2="64" y2="98" stroke="#faf8f3" stroke-width="2.5" stroke-opacity="0.7"/>
+  <line x1="24" y1="58" x2="39" y2="58" stroke="#faf8f3" stroke-width="2.5" stroke-opacity="0.7"/>
+  <line x1="89" y1="58" x2="104" y2="58" stroke="#faf8f3" stroke-width="2.5" stroke-opacity="0.7"/>
+  <!-- Inner rotated diamond -->
+  <polygon points="64,37 85,58 64,79 43,58" fill="none" stroke="#c99738" stroke-width="3"/>
+  <!-- Vermilion core -->
+  <circle cx="64" cy="58" r="8" fill="#d95326"/>
+  <!-- Bottom Rhine 4-segment registration strip -->
+  <rect x="18" y="106" width="40" height="5" fill="#d95326"/>
+  <rect x="58" y="106" width="18" height="5" fill="#c99738"/>
+  <rect x="76" y="106" width="18" height="5" fill="#2a7e78"/>
+  <rect x="94" y="106" width="16" height="5" fill="#faf8f3"/>
 </svg>

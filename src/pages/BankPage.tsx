@@ -374,7 +374,7 @@ export const BankPage: React.FC = () => {
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
-                    className="accent-[#ffa116]"
+                    className="accent-[var(--accent)]"
                   />
                 </th>
                 <th className="w-12 px-2 py-2.5">状态</th>
@@ -414,7 +414,7 @@ export const BankPage: React.FC = () => {
                           type="checkbox"
                           checked={selectedIds.has(q.id)}
                           onChange={() => toggleSelectOne(q.id)}
-                          className="accent-[#ffa116]"
+                          className="accent-[var(--accent)]"
                         />
                       </td>
                       <td className="px-2 py-2.5">

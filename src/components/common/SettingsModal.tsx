@@ -127,7 +127,7 @@ export const SettingsModal: React.FC = () => {
                 type="checkbox"
                 checked={settings.reciteMaskByDefault}
                 onChange={(e) => updateSettings({ reciteMaskByDefault: e.target.checked })}
-                className="h-4 w-4 accent-[#ffa116]"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </div>
 
@@ -142,7 +142,7 @@ export const SettingsModal: React.FC = () => {
                 type="checkbox"
                 checked={settings.fastPracticeMode}
                 onChange={(e) => updateSettings({ fastPracticeMode: e.target.checked })}
-                className="h-4 w-4 accent-[#ffa116]"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </div>
 
@@ -157,7 +157,7 @@ export const SettingsModal: React.FC = () => {
                 type="checkbox"
                 checked={settings.fastAutoNextOnCorrect}
                 onChange={(e) => updateSettings({ fastAutoNextOnCorrect: e.target.checked })}
-                className="h-4 w-4 accent-[#ffa116]"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </div>
 
@@ -172,7 +172,7 @@ export const SettingsModal: React.FC = () => {
                 type="checkbox"
                 checked={settings.shortcutsEnabled}
                 onChange={(e) => updateSettings({ shortcutsEnabled: e.target.checked })}
-                className="h-4 w-4 accent-[#ffa116]"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </div>
           </div>

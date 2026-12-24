@@ -624,7 +624,7 @@ export const ImportModal: React.FC = () => {
                         className="flex items-center gap-1 rounded px-2 py-0.5 font-medium"
                         style={{
                           background: onlyWarnings ? 'var(--medium)' : 'var(--medium-soft)',
-                          color: onlyWarnings ? '#111317' : 'var(--medium)',
+                          color: onlyWarnings ? 'var(--accent-fg)' : 'var(--medium)',
                         }}
                       >
                         <AlertTriangle size={12} />
@@ -786,7 +786,7 @@ export const ImportModal: React.FC = () => {
                         type="checkbox"
                         checked={extractInlineStemAnswer}
                         onChange={(e) => setExtractInlineStemAnswer(e.target.checked)}
-                        className="accent-[#ffa116]"
+                        className="accent-[var(--accent)]"
                       />
                       从题干括号提取答案
                     </label>
@@ -795,7 +795,7 @@ export const ImportModal: React.FC = () => {
                         type="checkbox"
                         checked={stripHeadersFooters}
                         onChange={(e) => setStripHeadersFooters(e.target.checked)}
-                        className="accent-[#ffa116]"
+                        className="accent-[var(--accent)]"
                       />
                       过滤页眉页脚与页码
                     </label>
