@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { BootSplashStyle } from '../../types';
 import { playRhineBootTone } from '../../lib/rhineTheme';
+import { RhineMobiusStage } from './RhineMobiusStage';
 
 export interface RhineBootSplashProps {
   open: boolean;
   onComplete: () => void;
   theme: 'light' | 'dark';
+  styleVariant?: BootSplashStyle;
   operatorName: string;
   operatorId: string;
   welcomeSubtitle: string;
@@ -29,6 +32,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
   open,
   onComplete,
   theme,
+  styleVariant = 'mobius',
   operatorName,
   operatorId,
   welcomeSubtitle,
@@ -82,40 +86,70 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
 
     if (soundEnabled) playRhineBootTone('init');
 
-    const t2 = window.setTimeout(() => {
-      setPhase(2);
-      if (soundEnabled) playRhineBootTone('step');
-    }, 950);
+    if (styleVariant === 'mobius') {
+      const t2 = window.setTimeout(() => {
+        setPhase(2);
+        if (soundEnabled) playRhineBootTone('step');
+        const start = performance.now();
+        const duration = 1000;
+        const tick = (now: number) => {
+          const ratio = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - ratio, 2);
+          setProgress(Math.round(eased * 100));
+          if (ratio < 1) {
+            rafRef.current = window.requestAnimationFrame(tick);
+          }
+        };
+        rafRef.current = window.requestAnimationFrame(tick);
+      }, 1600);
 
-    const t3 = window.setTimeout(() => {
-      setPhase(3);
-      if (soundEnabled) playRhineBootTone('confirm');
+      const t3 = window.setTimeout(() => {
+        setPhase(4);
+        setProgress(100);
+        if (soundEnabled) playRhineBootTone('ready');
+      }, 2750);
 
-      const start = performance.now();
-      const duration = 1480;
-      const tick = (now: number) => {
-        const ratio = Math.min(1, (now - start) / duration);
-        // Smooth ease-out curve matching aerospace telemetry counters
-        const eased = 1 - Math.pow(1 - ratio, 2.2);
-        setProgress(Math.round(eased * 100));
-        if (ratio < 1) {
-          rafRef.current = window.requestAnimationFrame(tick);
-        }
-      };
-      rafRef.current = window.requestAnimationFrame(tick);
-    }, 1850);
+      const tEnd = window.setTimeout(() => {
+        finish();
+      }, 3180);
 
-    const t4 = window.setTimeout(() => {
-      setPhase(4);
-      setProgress(100);
-      if (soundEnabled) playRhineBootTone('ready');
-    }, 3450);
+      timersRef.current = [t2, t3, tEnd];
+    } else {
+      const t2 = window.setTimeout(() => {
+        setPhase(2);
+        if (soundEnabled) playRhineBootTone('step');
+      }, 950);
 
-    const tEnd = window.setTimeout(() => {
-      finish();
-    }, 3850);
+      const t3 = window.setTimeout(() => {
+        setPhase(3);
+        if (soundEnabled) playRhineBootTone('confirm');
 
-    timersRef.current = [t2, t3, t4, tEnd];
+        const start = performance.now();
+        const duration = 1480;
+        const tick = (now: number) => {
+          const ratio = Math.min(1, (now - start) / duration);
+          // Smooth ease-out curve matching aerospace telemetry counters
+          const eased = 1 - Math.pow(1 - ratio, 2.2);
+          setProgress(Math.round(eased * 100));
+          if (ratio < 1) {
+            rafRef.current = window.requestAnimationFrame(tick);
+          }
+        };
+        rafRef.current = window.requestAnimationFrame(tick);
+      }, 1850);
+
+      const t4 = window.setTimeout(() => {
+        setPhase(4);
+        setProgress(100);
+        if (soundEnabled) playRhineBootTone('ready');
+      }, 3450);
+
+      const tEnd = window.setTimeout(() => {
+        finish();
+      }, 3850);
+
+      timersRef.current = [t2, t3, t4, tEnd];
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
@@ -129,7 +163,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
       cleanupTimers();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, soundEnabled, cleanupTimers, finish]);
+  }, [open, styleVariant, soundEnabled, cleanupTimers, finish]);
 
   if (!open) return null;
 
@@ -177,8 +211,121 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
         <span style={{ color: 'var(--accent)' }}>[ESC]</span>
       </button>
 
-      {/* PHASE 1: Link Establishment & Wireframe Columns */}
-      {phase === 1 && (
+      {/* MOBIUS 2.0 BOOT SPLASH */}
+      {styleVariant === 'mobius' && (
+        <div className="rhine-anim-fade relative flex h-full w-full flex-col justify-between p-6 sm:p-10">
+          {/* Top metadata header matching Rhine Terminal 2.0 */}
+          <div className="relative z-10 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="rhine-badge-dark">RHINE LAB</span>
+              <span className="rhine-micro" style={{ color: 'var(--text-muted)' }}>
+                PERSONAL TERMINAL / 01
+              </span>
+            </div>
+            <div className="rhine-micro mr-24 hidden sm:block" style={{ color: 'var(--text-muted)' }}>
+              ARCHIVE OS 02.00
+            </div>
+          </div>
+
+          {/* Center 3D Möbius stage (Phase 1) or Archive Quick-Check Card (Phase 2/4) */}
+          <div className="relative flex flex-1 items-center justify-center">
+            {phase === 1 ? (
+              <div className="h-[min(56vh,440px)] w-full max-w-[780px]">
+                <RhineMobiusStage variant="splash" theme={theme} />
+              </div>
+            ) : (
+              <div className="rhine-anim-slide-up w-full max-w-md space-y-5 text-center">
+                <div>
+                  <div className="rhine-micro" style={{ color: 'var(--accent)' }}>
+                    SESSION LINK ESTABLISHED
+                  </div>
+                  <h2 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">
+                    Study Archive<span className="rhine-dot-period">.</span>
+                  </h2>
+                  <p className="rhine-micro mt-1" style={{ color: 'var(--text-muted)' }}>
+                    {displaySubtitle}
+                  </p>
+                </div>
+
+                <div
+                  className="grid grid-cols-2 gap-3 rounded-[2px] border p-4 text-left font-mono-code text-xs"
+                  style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+                >
+                  <div>
+                    <div className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                      OPERATOR
+                    </div>
+                    <div className="mt-1 truncate font-semibold">{displayOperator}</div>
+                  </div>
+                  <div>
+                    <div className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                      UNIT ID
+                    </div>
+                    <div className="mt-1 font-semibold" style={{ color: 'var(--accent)' }}>
+                      {displayId}
+                    </div>
+                  </div>
+                  <div className="border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                      SPECIMENS
+                    </div>
+                    <div className="mt-1 font-semibold">{questionCount} Q</div>
+                  </div>
+                  <div className="border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                      HISTORY LOGS
+                    </div>
+                    <div className="mt-1 font-semibold">{recordCount} R</div>
+                  </div>
+                </div>
+
+                {/* 10-dash bio-lime segmented progress bar */}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-10 gap-1.5">
+                    {Array.from({ length: 10 }, (_, idx) => {
+                      const lit = progress >= (idx + 1) * 10;
+                      return (
+                        <span
+                          key={idx}
+                          className="h-1.5 transition-colors duration-150"
+                          style={{
+                            background: lit ? 'var(--rhine-lime)' : 'var(--border)',
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center justify-between font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    <span>LOCAL INDEXEDDB SYNC</span>
+                    <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                      {paddedProgress}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom strip matching Rhine Terminal 2.0 */}
+          <div className="relative z-10 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2 font-mono-code text-[10px] font-semibold tracking-[0.14em]" style={{ color: 'var(--text-secondary)' }}>
+              <span className="inline-block h-[2px] w-4" style={{ background: 'var(--accent)' }} />
+              <span>03 / MOBIUS · 240</span>
+            </div>
+            <button
+              type="button"
+              onClick={finish}
+              className="rhine-micro transition-colors hover:text-[var(--accent)]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              ESC / 跳过
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CLASSIC RHINE OS PHASE 1: Link Establishment & Wireframe Columns */}
+      {styleVariant === 'rhine-os' && phase === 1 && (
         <div className="rhine-anim-fade relative flex h-full w-full items-center justify-center p-6 sm:p-10">
           {/* Tall 1px architectural wireframe columns */}
           <div
@@ -271,8 +418,8 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
         </div>
       )}
 
-      {/* PHASE 2: Identity Verification Dossier */}
-      {phase === 2 && (
+      {/* CLASSIC RHINE OS PHASE 2: Identity Verification Dossier */}
+      {styleVariant === 'rhine-os' && phase === 2 && (
         <div className="rhine-anim-fade relative flex h-full w-full items-center justify-center p-6 sm:p-10">
           {/* Hairline vertical columns */}
           <div className="pointer-events-none absolute inset-y-0 left-[22%] hidden w-[1px] md:block" style={{ background: 'var(--border-subtle)' }} />
@@ -343,8 +490,8 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
         </div>
       )}
 
-      {/* PHASE 3 & 4: Full Tactical Rhine OS HUD Climax */}
-      {(phase === 3 || phase === 4) && (
+      {/* CLASSIC RHINE OS PHASE 3 & 4: Full Tactical Rhine OS HUD Climax */}
+      {styleVariant === 'rhine-os' && (phase === 3 || phase === 4) && (
         <div className="rhine-anim-fade relative flex h-full w-full flex-col justify-between p-5 sm:p-8 lg:p-10">
           {/* Undulating 3D wavy isometric contour mesh spanning right half */}
           <svg

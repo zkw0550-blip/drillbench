@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -51,6 +51,24 @@ export const TopNav: React.FC = () => {
     syncConnected,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [clock, setClock] = useState(() => {
+    const now = new Date();
+    return {
+      hm: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      ss: String(now.getSeconds()).padStart(2, '0'),
+    };
+  });
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = new Date();
+      setClock({
+        hm: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        ss: String(now.getSeconds()).padStart(2, '0'),
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: '仪表盘', icon: LayoutDashboard },
@@ -82,6 +100,11 @@ export const TopNav: React.FC = () => {
   };
 
   const goalPct = Math.min(100, Math.round((todayActivity.attempts / Math.max(1, settings.dailyGoal)) * 100));
+  const goalSegments = 6;
+  const litGoalSegments = Math.min(
+    goalSegments,
+    Math.ceil((todayActivity.attempts / Math.max(1, settings.dailyGoal)) * goalSegments),
+  );
 
   return (
     <header
@@ -116,11 +139,14 @@ export const TopNav: React.FC = () => {
               </svg>
             </span>
             <span className="flex flex-col items-start leading-none">
-              <span className="font-mono-code text-sm font-bold tracking-tight">
-                Drill<span style={{ color: 'var(--accent)' }}>Bench</span>
+              <span className="flex items-center gap-1.5">
+                <span className="rhine-badge-dark px-1.5 py-[1px] text-[8px]">RHINE</span>
+                <span className="font-mono-code text-sm font-bold tracking-tight">
+                  Drill<span className="rhine-dot-period">Bench</span>
+                </span>
               </span>
               <span className="rhine-micro mt-0.5 text-[8px]" style={{ color: 'var(--text-muted)' }}>
-                RHINE LAB // RESEARCH
+                PERSONAL TERMINAL / 01
               </span>
             </span>
           </button>
@@ -135,18 +161,18 @@ export const TopNav: React.FC = () => {
                   type="button"
                   onClick={() => handleNav(item.id)}
                   className={cn(
-                    'relative flex items-center gap-1.5 rounded-[2px] px-2.5 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap',
+                    'relative flex items-center gap-1.5 rounded-[1px] px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap',
                   )}
                   style={{
-                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    background: isActive ? 'var(--bg-elevated)' : 'transparent',
+                    color: isActive ? 'var(--ink-invert-fg)' : 'var(--text-secondary)',
+                    background: isActive ? 'var(--ink-invert-bg)' : 'transparent',
                   }}
                 >
-                  <Icon size={14} />
+                  <Icon size={13} />
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
-                      className="rounded-[2px] px-1.5 py-[1px] text-[10px] font-bold leading-tight"
+                      className="rounded-[1px] px-1 py-[1px] text-[10px] font-bold leading-tight"
                       style={{
                         background: item.badgeColor,
                         color: item.badgeColor === 'var(--hard)' ? '#fff' : 'var(--accent-fg)',
@@ -157,7 +183,7 @@ export const TopNav: React.FC = () => {
                   )}
                   {isActive && (
                     <span
-                      className="absolute right-1 -bottom-[9px] left-1 h-[2px]"
+                      className="absolute right-0 -bottom-[9px] left-0 h-[2px]"
                       style={{ background: 'var(--accent)' }}
                     />
                   )}
@@ -169,34 +195,52 @@ export const TopNav: React.FC = () => {
 
         {/* Right: Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* Daily Goal Pill */}
+          {/* Daily Goal 6-Dash Segmented Pill */}
           <button
             type="button"
             onClick={() => handleNav('dashboard')}
-            title="今日刷题目标"
-            className="hidden items-center gap-2 rounded-[2px] border px-2.5 py-1 text-xs lg:flex"
+            title={`今日刷题目标 ${todayActivity.attempts}/${settings.dailyGoal} (${goalPct}%)`}
+            className="hidden items-center gap-2 rounded-[1px] border px-2.5 py-1 text-xs lg:flex"
             style={{
               borderColor: 'var(--border)',
               background: 'var(--bg-elevated)',
               color: 'var(--text-secondary)',
             }}
           >
-            <span className="font-mono-code font-semibold" style={{ color: goalPct >= 100 ? 'var(--success)' : 'var(--text-primary)' }}>
+            <span className="font-mono-code text-[11px] font-bold" style={{ color: goalPct >= 100 ? 'var(--rhine-lime)' : 'var(--text-primary)' }}>
               {todayActivity.attempts}/{settings.dailyGoal}
             </span>
-            <span
-              className="h-1.5 w-10 overflow-hidden rounded-[1px]"
-              style={{ background: 'var(--border)' }}
-            >
-              <span
-                className="block h-full transition-all duration-300"
-                style={{
-                  width: `${goalPct}%`,
-                  background: goalPct >= 100 ? 'var(--success)' : 'var(--accent)',
-                }}
-              />
+            <span className="flex items-center gap-[3px]">
+              {Array.from({ length: goalSegments }, (_, idx) => (
+                <span
+                  key={idx}
+                  className="h-[4px] w-[7px]"
+                  style={{
+                    background: idx < litGoalSegments ? 'var(--rhine-lime)' : 'var(--border)',
+                  }}
+                />
+              ))}
             </span>
           </button>
+
+          {/* Live Digital Telemetry Clock + ON indicator */}
+          <div
+            className="hidden items-center gap-2 border-l pl-2.5 xl:flex"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <span className="flex items-baseline gap-0.5 font-mono-code leading-none" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {clock.hm}
+              </span>
+              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                {clock.ss}
+              </span>
+            </span>
+            <span className="flex items-center gap-1 rounded-[1px] border px-1 py-0.5 font-mono-code text-[9px] font-bold" style={{ borderColor: 'var(--rhine-lime)', background: 'var(--rhine-lime-soft)', color: 'var(--rhine-lime)' }}>
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--rhine-lime)' }} />
+              ON
+            </span>
+          </div>
 
           {/* Tablet / AGY Sync Button (only when connected to local sync server) */}
           {syncConnected && (

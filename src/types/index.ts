@@ -88,6 +88,7 @@ export type GeminiMode = 'panel' | 'web';
 export type RhineAccentId = 'orange' | 'amber' | 'teal' | 'blue' | 'emerald';
 export type RhineBgPattern = 'grid' | 'diagonal' | 'horizon' | 'isometric' | 'minimal';
 export type BootSplashMode = 'session' | 'always' | 'off';
+export type BootSplashStyle = 'mobius' | 'rhine-os';
 
 export interface AppSettings {
   theme: 'dark' | 'light';
@@ -96,6 +97,7 @@ export interface AppSettings {
   showWatermark: boolean;
   showAmbientGlow: boolean;
   bootSplashMode: BootSplashMode;
+  bootSplashStyle: BootSplashStyle;
   bootSoundEnabled: boolean;
   operatorName: string;
   operatorId: string;

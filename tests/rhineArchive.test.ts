@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import type { DailyActivity, Question, QuestionProgress } from '../src/types';
+import {
+  buildArchiveSectors,
+  buildRecentArchiveMatrix,
+  buildThirtyDayBars,
+  formatStudyHours,
+} from '../src/lib/rhineArchive';
+
+function makeQuestion(id: string, overrides: Partial<Question> = {}): Question {
+  return {
+    id,
+    type: 'single',
+    stem: `Question ${id}`,
+    options: [
+      { key: 'A', text: 'opt A' },
+      { key: 'B', text: 'opt B' },
+    ],
+    answer: ['A'],
+    explanation: '',
+    subject: '医学心理学',
+    chapter: '第1章 绪论',
+    tags: [],
+    difficulty: 'medium',
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...overrides,
+  };
+}
+
+function makeProgress(
+  questionId: string,
+  overrides: Partial<QuestionProgress> = {},
+): QuestionProgress {
+  return {
+    questionId,
+    attempts: 0,
+    correctCount: 0,
+    wrongCount: 0,
+    consecutiveCorrect: 0,
+    inWrongBook: false,
+    bookmarked: false,
+    note: '',
+    ...overrides,
+  };
+}
+
+describe('rhineArchive', () => {
+  describe('buildArchiveSectors', () => {
+    it('sorts Chinese chapters in natural numeric order (第2章 before 第10章) and assigns SEC labels', () => {
+      const questions = [
+        makeQuestion('q10', { chapter: '第10章 心理治疗' }),
+        makeQuestion('q2', { chapter: '第2章 心理学基础' }),
+        makeQuestion('q1', { chapter: '第1章 绪论' }),
+        makeQuestion('q11', { chapter: '第11章 心理咨询' }),
+      ];
+      const sectors = buildArchiveSectors(questions, {}, 'all', 6);
+      expect(sectors.map((s) => s.title)).toEqual([
+        '第1章 绪论',
+        '第2章 心理学基础',
+        '第10章 心理治疗',
+        '第11章 心理咨询',
+      ]);
+      expect(sectors.map((s) => s.code)).toEqual(['SEC.01', 'SEC.02', 'SEC.03', 'SEC.04']);
+      expect(sectors.map((s) => s.indexLabel)).toEqual(['01', '02', '03', '04']);
+    });
+
+    it('filters incomplete sectors and orders by wrongBookCount desc then accuracy asc', () => {
+      const questions = [
+        makeQuestion('q1', { chapter: '第1章' }),
+        makeQuestion('q2', { chapter: '第2章' }),
+        makeQuestion('q3', { chapter: '第3章' }),
+      ];
+      const progress: Record<string, QuestionProgress> = {
+        q1: makeProgress('q1', { attempts: 1, correctCount: 1, lastResult: 'correct', inWrongBook: false }),
+        q2: makeProgress('q2', { attempts: 2, correctCount: 1, wrongCount: 1, lastResult: 'wrong', inWrongBook: true }),
+        q3: makeProgress('q3', { attempts: 2, correctCount: 0, wrongCount: 2, lastResult: 'wrong', inWrongBook: true }),
+      };
+      const all = buildArchiveSectors(questions, progress, 'all', 6);
+      expect(all[0].completed).toBe(true);
+      expect(all[1].completed).toBe(false);
+
+      const incomplete = buildArchiveSectors(questions, progress, 'incomplete', 6);
+      expect(incomplete.map((s) => s.title)).toEqual(['第3章', '第2章']);
+    });
+
+    it('falls back to subject and tag grouping when chapters are missing or single', () => {
+      const subjectQs = [
+        makeQuestion('s1', { chapter: '', subject: '科目B' }),
+        makeQuestion('s2', { chapter: '', subject: '科目A' }),
+      ];
+      const subjectSectors = buildArchiveSectors(subjectQs, {}, 'all', 6);
+      expect(subjectSectors.every((s) => s.kind === 'subject')).toBe(true);
+      expect(subjectSectors.map((s) => s.title)).toEqual(['科目A', '科目B']);
+
+      const tagQs = [
+        makeQuestion('t1', { chapter: '', subject: '单科', tags: ['人格'] }),
+        makeQuestion('t2', { chapter: '', subject: '单科', tags: ['应激'] }),
+      ];
+      const tagSectors = buildArchiveSectors(tagQs, {}, 'all', 6);
+      expect(tagSectors.every((s) => s.kind === 'tag')).toBe(true);
+      expect(tagSectors.map((s) => s.title)).toEqual(['人格', '应激']);
+    });
+  });
+
+  describe('buildRecentArchiveMatrix & buildThirtyDayBars', () => {
+    const today = new Date(2026, 11, 25); // 2026-12-25
+    const logs: Record<string, DailyActivity> = {
+      '2026-12-25': { date: '2026-12-25', attempts: 25, correct: 20, studySeconds: 900 },
+      '2026-12-24': { date: '2026-12-24', attempts: 8, correct: 6, studySeconds: 240 },
+    };
+
+    it('builds exact 5-day archive rows with goalMet and active flags', () => {
+      const rows = buildRecentArchiveMatrix(logs, 20, 5, today);
+      expect(rows).toHaveLength(5);
+      expect(rows[0]).toMatchObject({
+        date: '2026-12-25',
+        shortDate: '12/25',
+        attempts: 25,
+        accuracy: 80,
+        goalMet: true,
+        active: true,
+      });
+      expect(rows[1]).toMatchObject({
+        date: '2026-12-24',
+        shortDate: '12/24',
+        attempts: 8,
+        accuracy: 75,
+        goalMet: false,
+        active: true,
+      });
+      expect(rows[2]).toMatchObject({
+        date: '2026-12-23',
+        attempts: 0,
+        active: false,
+        goalMet: false,
+      });
+    });
+
+    it('builds exact 30-day bars ending today with zero-filled gaps', () => {
+      const bars = buildThirtyDayBars(logs, today);
+      expect(bars).toHaveLength(30);
+      expect(bars[29]).toMatchObject({
+        date: '2026-12-25',
+        attempts: 25,
+        minutes: 15,
+        accuracy: 80,
+      });
+      expect(bars[0].attempts).toBe(0);
+      expect(bars[0].accuracy).toBeNull();
+    });
+  });
+
+  describe('formatStudyHours', () => {
+    it('formats seconds under 1 hour as minutes and >= 1 hour as hours', () => {
+      expect(formatStudyHours(900)).toEqual({
+        value: '15.0',
+        unit: 'm',
+        breakdown: '0 小时 15 分钟',
+      });
+      expect(formatStudyHours(5400)).toEqual({
+        value: '1.50',
+        unit: 'h',
+        breakdown: '1 小时 30 分钟',
+      });
+      expect(formatStudyHours(90000)).toEqual({
+        value: '25.00',
+        unit: 'h',
+        breakdown: '1 天 01 小时 00 分钟',
+      });
+    });
+  });
+});

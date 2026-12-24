@@ -3,6 +3,7 @@ import type { AppSettings } from '../src/types';
 import {
   BOOT_SPLASH_MODES,
   BOOT_SPLASH_SESSION_KEY,
+  BOOT_SPLASH_STYLES,
   DEFAULT_RHINE_APPEARANCE,
   markBootSplashPlayed,
   normalizeThemeSettings,
@@ -25,7 +26,7 @@ function createMemoryStorage() {
 }
 
 describe('rhineTheme', () => {
-  it('exposes complete accent presets, background patterns, and boot modes', () => {
+  it('exposes complete accent presets, background patterns, boot modes, and boot styles', () => {
     expect(RHINE_ACCENT_PRESETS.map((p) => p.id)).toEqual([
       'orange',
       'amber',
@@ -41,6 +42,7 @@ describe('rhineTheme', () => {
       'minimal',
     ]);
     expect(BOOT_SPLASH_MODES.map((m) => m.id)).toEqual(['session', 'always', 'off']);
+    expect(BOOT_SPLASH_STYLES.map((s) => s.id)).toEqual(['mobius', 'rhine-os']);
   });
 
   it('normalizes valid theme settings and falls back safely for invalid values', () => {
@@ -50,6 +52,7 @@ describe('rhineTheme', () => {
       showWatermark: false,
       showAmbientGlow: false,
       bootSplashMode: 'always',
+      bootSplashStyle: 'rhine-os',
       bootSoundEnabled: true,
       operatorName: '  Kirsten  ',
       operatorId: '  RH-01  ',
@@ -61,6 +64,7 @@ describe('rhineTheme', () => {
       showWatermark: false,
       showAmbientGlow: false,
       bootSplashMode: 'always',
+      bootSplashStyle: 'rhine-os',
       bootSoundEnabled: true,
       operatorName: 'Kirsten',
       operatorId: 'RH-01',
@@ -71,6 +75,7 @@ describe('rhineTheme', () => {
       accentColor: 'neon-pink' as AppSettings['accentColor'],
       bgPattern: 'hexagons' as AppSettings['bgPattern'],
       bootSplashMode: 'never' as AppSettings['bootSplashMode'],
+      bootSplashStyle: 'retro' as AppSettings['bootSplashStyle'],
       operatorName: '   ',
       operatorId: '',
       welcomeSubtitle: '   ',
@@ -81,6 +86,7 @@ describe('rhineTheme', () => {
       showWatermark: DEFAULT_RHINE_APPEARANCE.showWatermark,
       showAmbientGlow: DEFAULT_RHINE_APPEARANCE.showAmbientGlow,
       bootSplashMode: DEFAULT_RHINE_APPEARANCE.bootSplashMode,
+      bootSplashStyle: DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
       bootSoundEnabled: DEFAULT_RHINE_APPEARANCE.bootSoundEnabled,
       operatorName: DEFAULT_RHINE_APPEARANCE.operatorName,
       operatorId: DEFAULT_RHINE_APPEARANCE.operatorId,
@@ -111,6 +117,7 @@ describe('rhineTheme', () => {
       showWatermark: DEFAULT_RHINE_APPEARANCE.showWatermark,
       showAmbientGlow: DEFAULT_RHINE_APPEARANCE.showAmbientGlow,
       bootSplashMode: DEFAULT_RHINE_APPEARANCE.bootSplashMode,
+      bootSplashStyle: DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
       bootSoundEnabled: DEFAULT_RHINE_APPEARANCE.bootSoundEnabled,
       operatorName: DEFAULT_RHINE_APPEARANCE.operatorName,
       operatorId: DEFAULT_RHINE_APPEARANCE.operatorId,

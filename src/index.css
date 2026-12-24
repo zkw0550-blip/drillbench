@@ -3,28 +3,31 @@
 
 :root,
 [data-theme="light"] {
-  --bg-canvas: #f5f3ee;
+  --bg-canvas: #f4f4f0;
   --bg-surface: #faf9f5;
-  --bg-elevated: #f1eee7;
-  --bg-hover: #e8e3d9;
-  --border: #d2cbc0;
-  --border-subtle: #e3ddd2;
-  --border-strong: #1e2126;
-  --text-primary: #1a1d22;
+  --bg-elevated: #efefea;
+  --bg-hover: #e7e5de;
+  --border: #dcdcd4;
+  --border-subtle: #e7e5de;
+  --border-strong: #141618;
+  --text-primary: #141618;
   --text-secondary: #505660;
-  --text-muted: #7b818c;
+  --text-muted: #7c818a;
   --accent: #e86524;
   --accent-hover: #cf5518;
   --accent-fg: #faf9f5;
   --accent-soft: rgba(232, 101, 36, 0.12);
-  --accent-glow: rgba(232, 101, 36, 0.11);
+  --accent-glow: rgba(232, 101, 36, 0.1);
   --rhine-gold: #c99738;
   --rhine-teal: #248078;
-  --rhine-grid: rgba(26, 29, 34, 0.052);
-  --rhine-grid-strong: rgba(26, 29, 34, 0.11);
-  --ink-invert-bg: #171a1f;
+  --rhine-lime: #88b028;
+  --rhine-lime-soft: rgba(136, 176, 40, 0.14);
+  --rhine-taupe: #b9a998;
+  --rhine-grid: rgba(20, 22, 24, 0.048);
+  --rhine-grid-strong: rgba(20, 22, 24, 0.11);
+  --ink-invert-bg: #141618;
   --ink-invert-fg: #faf9f5;
-  --contour-stroke: rgba(26, 29, 34, 0.11);
+  --contour-stroke: rgba(20, 22, 24, 0.1);
   --easy: #248078;
   --easy-soft: rgba(36, 128, 120, 0.13);
   --medium: #c28820;
@@ -46,27 +49,30 @@
 }
 
 [data-theme="dark"] {
-  --bg-canvas: #14171a;
-  --bg-surface: #1a1e23;
-  --bg-elevated: #21262c;
-  --bg-hover: #293038;
-  --border: #303741;
-  --border-subtle: #242a32;
-  --border-strong: #ded8cc;
+  --bg-canvas: #0d0f12;
+  --bg-surface: #14171b;
+  --bg-elevated: #1b1f25;
+  --bg-hover: #242932;
+  --border: #272c33;
+  --border-subtle: #1e2228;
+  --border-strong: #efebe2;
   --text-primary: #efebe2;
   --text-secondary: #9fa6b0;
   --text-muted: #707882;
   --accent: #f07436;
   --accent-hover: #fa864c;
-  --accent-fg: #14171a;
+  --accent-fg: #141618;
   --accent-soft: rgba(240, 116, 54, 0.16);
   --accent-glow: rgba(240, 116, 54, 0.13);
   --rhine-gold: #e0a93d;
   --rhine-teal: #38b2a6;
-  --rhine-grid: rgba(239, 235, 226, 0.045);
+  --rhine-lime: #a2cf34;
+  --rhine-lime-soft: rgba(162, 207, 52, 0.16);
+  --rhine-taupe: #8c857b;
+  --rhine-grid: rgba(239, 235, 226, 0.042);
   --rhine-grid-strong: rgba(239, 235, 226, 0.095);
   --ink-invert-bg: #efebe2;
-  --ink-invert-fg: #14171a;
+  --ink-invert-fg: #141618;
   --contour-stroke: rgba(239, 235, 226, 0.08);
   --easy: #38b2a6;
   --easy-soft: rgba(56, 178, 166, 0.16);
@@ -248,12 +254,46 @@ kbd {
   border-radius: 2px;
 }
 
+/* Rhine Terminal 2.0 utility motifs */
+.rhine-tick-strip {
+  height: 7px;
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--text-muted) 0px,
+    var(--text-muted) 1px,
+    transparent 1px,
+    transparent 5px
+  );
+  opacity: 0.38;
+}
+
+.rhine-badge-dark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.42rem;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  background: var(--ink-invert-bg);
+  color: var(--ink-invert-fg);
+  border-radius: 1px;
+}
+
+.rhine-dot-period {
+  color: var(--accent);
+}
+
 /* Architectural specimen cards with hairline corner ticks */
 .db-card {
   position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: 2px;
 }
 .db-card::before,
 .db-card::after {

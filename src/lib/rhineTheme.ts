@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   BootSplashMode,
+  BootSplashStyle,
   RhineAccentId,
   RhineBgPattern,
 } from '../types';
@@ -49,6 +50,17 @@ export const BOOT_SPLASH_MODES: BootSplashModeMeta[] = [
   { id: 'off', label: '关闭启动动画', description: '直入工作台（仍可手动预览）' },
 ];
 
+export interface BootSplashStyleMeta {
+  id: BootSplashStyle;
+  label: string;
+  description: string;
+}
+
+export const BOOT_SPLASH_STYLES: BootSplashStyleMeta[] = [
+  { id: 'mobius', label: '莱茵终端 2.0 · 3D 莫比乌斯环', description: '实时参数化金属无穷环与档案快检' },
+  { id: 'rhine-os', label: '经典莱茵 OS · 战术 HUD', description: '四阶段线框授权与等高线读数' },
+];
+
 export const DEFAULT_RHINE_APPEARANCE = {
   theme: 'light' as const,
   accentColor: 'orange' as RhineAccentId,
@@ -56,6 +68,7 @@ export const DEFAULT_RHINE_APPEARANCE = {
   showWatermark: true,
   showAmbientGlow: true,
   bootSplashMode: 'session' as BootSplashMode,
+  bootSplashStyle: 'mobius' as BootSplashStyle,
   bootSoundEnabled: false,
   operatorName: 'RESEARCHER',
   operatorId: 'LAB-01',
@@ -65,6 +78,7 @@ export const DEFAULT_RHINE_APPEARANCE = {
 const VALID_ACCENTS = new Set<RhineAccentId>(['orange', 'amber', 'teal', 'blue', 'emerald']);
 const VALID_PATTERNS = new Set<RhineBgPattern>(['grid', 'diagonal', 'horizon', 'isometric', 'minimal']);
 const VALID_BOOT_MODES = new Set<BootSplashMode>(['session', 'always', 'off']);
+const VALID_BOOT_STYLES = new Set<BootSplashStyle>(['mobius', 'rhine-os']);
 
 export function isValidRhineAccent(val: unknown): val is RhineAccentId {
   return typeof val === 'string' && VALID_ACCENTS.has(val as RhineAccentId);
@@ -78,6 +92,10 @@ export function isValidBootSplashMode(val: unknown): val is BootSplashMode {
   return typeof val === 'string' && VALID_BOOT_MODES.has(val as BootSplashMode);
 }
 
+export function isValidBootSplashStyle(val: unknown): val is BootSplashStyle {
+  return typeof val === 'string' && VALID_BOOT_STYLES.has(val as BootSplashStyle);
+}
+
 export function normalizeThemeSettings(
   parsed: Partial<AppSettings>,
 ): Pick<
@@ -87,6 +105,7 @@ export function normalizeThemeSettings(
   | 'showWatermark'
   | 'showAmbientGlow'
   | 'bootSplashMode'
+  | 'bootSplashStyle'
   | 'bootSoundEnabled'
   | 'operatorName'
   | 'operatorId'
@@ -110,6 +129,9 @@ export function normalizeThemeSettings(
     bootSplashMode: isValidBootSplashMode(parsed.bootSplashMode)
       ? parsed.bootSplashMode
       : DEFAULT_RHINE_APPEARANCE.bootSplashMode,
+    bootSplashStyle: isValidBootSplashStyle(parsed.bootSplashStyle)
+      ? parsed.bootSplashStyle
+      : DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
     bootSoundEnabled:
       typeof parsed.bootSoundEnabled === 'boolean'
         ? parsed.bootSoundEnabled
@@ -171,6 +193,7 @@ export function resetAppearancePatch(): Partial<AppSettings> {
     showWatermark: DEFAULT_RHINE_APPEARANCE.showWatermark,
     showAmbientGlow: DEFAULT_RHINE_APPEARANCE.showAmbientGlow,
     bootSplashMode: DEFAULT_RHINE_APPEARANCE.bootSplashMode,
+    bootSplashStyle: DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
     bootSoundEnabled: DEFAULT_RHINE_APPEARANCE.bootSoundEnabled,
     operatorName: DEFAULT_RHINE_APPEARANCE.operatorName,
     operatorId: DEFAULT_RHINE_APPEARANCE.operatorId,

@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { Moon, Play, RotateCcw, Sun, Volume2, VolumeX, X } from 'lucide-react';
-import type { BootSplashMode, RhineBgPattern } from '../../types';
+import type { BootSplashMode, BootSplashStyle, RhineBgPattern } from '../../types';
 import { useApp } from '../../store/AppContext';
 import {
   BOOT_SPLASH_MODES,
+  BOOT_SPLASH_STYLES,
   resetAppearancePatch,
   RHINE_ACCENT_PRESETS,
   RHINE_BG_PATTERNS,
@@ -197,6 +198,23 @@ export const RhineThemeConsole: React.FC = () => {
             <div className="rhine-micro flex items-center gap-2" style={{ color: 'var(--accent)' }}>
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
               STARTUP SPLASH // 启动动画
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                启动动画风格
+              </label>
+              <select
+                value={settings.bootSplashStyle}
+                onChange={(e) => updateSettings({ bootSplashStyle: e.target.value as BootSplashStyle })}
+                className="db-input w-full px-2.5 py-1.5 text-xs"
+              >
+                {BOOT_SPLASH_STYLES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label} · {s.description}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

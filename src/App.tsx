@@ -93,6 +93,7 @@ export const App: React.FC = () => {
         open={bootSplashOpen}
         onComplete={dismissBootSplash}
         theme={settings.theme}
+        styleVariant={settings.bootSplashStyle}
         operatorName={settings.operatorName}
         operatorId={settings.operatorId}
         welcomeSubtitle={settings.welcomeSubtitle}
