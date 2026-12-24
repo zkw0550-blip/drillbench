@@ -21,11 +21,13 @@ export const SettingsModal: React.FC = () => {
     restoreDemoQuestions,
     exportFullBackup,
     importFullBackup,
+    clearPracticeHistory,
     resetAllData,
     notify,
   } = useApp();
 
   const restoreFileRef = useRef<HTMLInputElement>(null);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const storageStats = useMemo(
@@ -57,6 +59,7 @@ export const SettingsModal: React.FC = () => {
       open={settingsOpen}
       onClose={() => {
         setSettingsOpen(false);
+        setConfirmClearHistory(false);
         setConfirmReset(false);
       }}
       title="工作台设置与数据管理"
@@ -163,6 +166,21 @@ export const SettingsModal: React.FC = () => {
 
             <div className="flex items-center justify-between gap-4 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
               <div>
+                <div className="text-sm font-medium">保留既往作答记录</div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  进入刷题时自动显示上次作答与解析，除非手动删除历史记录
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.preservePracticeHistory}
+                onChange={(e) => updateSettings({ preservePracticeHistory: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div>
                 <div className="text-sm font-medium">启用刷题键盘快捷键</div>
                 <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                   支持 A-F / 1-6 选答案、Enter 提交、J/K 切题等
@@ -184,7 +202,7 @@ export const SettingsModal: React.FC = () => {
             className="flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
             style={{ color: 'var(--text-muted)' }}
           >
-            <Sparkles size={13} style={{ color: '#818cf8' }} />
+            <Sparkles size={13} style={{ color: 'var(--info)' }} />
             Gemini AI 助教配置
           </h3>
           <div
@@ -339,6 +357,50 @@ export const SettingsModal: React.FC = () => {
                 onChange={handleBackupFile}
                 className="hidden"
               />
+            </div>
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 border-t pt-3"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div>
+                <div className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
+                  清除刷题历史（保留题库）
+                </div>
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  清空答卷记录、各题作答痕迹与打卡统计，保留全部题库、错题本、复习计划、收藏与笔记
+                </div>
+              </div>
+              {!confirmClearHistory ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearHistory(true)}
+                  className="db-btn-ghost px-3 py-1.5 text-xs font-medium"
+                  style={{ borderColor: 'var(--hard)', color: 'var(--hard)' }}
+                >
+                  清除历史
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearHistory(false)}
+                    className="db-btn-ghost px-2.5 py-1.5 text-xs"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await clearPracticeHistory({ alsoClearWrongBookAndSRS: false });
+                      setConfirmClearHistory(false);
+                    }}
+                    className="rounded-md px-3 py-1.5 text-xs font-semibold text-white"
+                    style={{ background: 'var(--hard)' }}
+                  >
+                    确认清除历史
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>

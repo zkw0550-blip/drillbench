@@ -1,9 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrainCircuit, CheckCircle2, Play, Plus } from 'lucide-react';
-import type { SRSRating } from '../types';
+import type { SessionItemResult, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import { getSevenDayForecast } from '../lib/srs';
 import { evaluateAnswer } from '../lib/scoring';
+import {
+  buildReviewSessionRecord,
+  clearActiveReviewSession,
+  loadActiveReviewSession,
+  saveActiveReviewSession,
+} from '../lib/sessionPersistence';
+import { generateId } from '../lib/utils';
 import { QuestionCard } from '../components/practice/QuestionCard';
 
 export const ReviewPage: React.FC = () => {
@@ -15,6 +22,7 @@ export const ReviewPage: React.FC = () => {
     dueQuestionIds,
     gradeSRS,
     enrollInSRS,
+    saveSessionRecord,
     toggleBookmark,
     setWrongBookStatus,
     updateNote,
@@ -32,6 +40,32 @@ export const ReviewPage: React.FC = () => {
   const [revealed, setRevealed] = useState(false);
   const [reviewedTodayInSession, setReviewedTodayInSession] = useState(0);
   const [enrollSubject, setEnrollSubject] = useState('all');
+
+  const sessionIdRef = useRef<string>(generateId('rev'));
+  const startedAtRef = useRef<number>(Date.now());
+  const initialTotalRef = useRef<number>(0);
+  const gradedItemsRef = useRef<Record<string, SessionItemResult>>({});
+  const queueIdsRef = useRef<string[]>([]);
+  const restoredRef = useRef(false);
+
+  queueIdsRef.current = queueIds;
+
+  // Restore unfinished review queue across tab switches / refreshes
+  useEffect(() => {
+    if (restoredRef.current || questions.length === 0) return;
+    restoredRef.current = true;
+    const validIds = new Set(questions.map((q) => q.id));
+    const saved = loadActiveReviewSession(validIds);
+    if (!saved) return;
+    sessionIdRef.current = saved.sessionId;
+    startedAtRef.current = saved.startedAt;
+    initialTotalRef.current = saved.initialTotal;
+    gradedItemsRef.current = saved.items;
+    queueIdsRef.current = saved.queueIds;
+    setQueueIds(saved.queueIds);
+    setReviewedTodayInSession(saved.reviewedCount);
+    setReviewing(true);
+  }, [questions]);
 
   const forecast = useMemo(
     () => getSevenDayForecast(questions, progressMap),
@@ -56,12 +90,33 @@ export const ReviewPage: React.FC = () => {
       notify('今天暂无待复习卡片，可先从题库加入新题目', 'info');
       return;
     }
-    setQueueIds(dueQuestionIds.slice());
+    const ids = dueQuestionIds.slice();
+    const now = Date.now();
+    const nextSessionId = generateId('rev');
+    sessionIdRef.current = nextSessionId;
+    startedAtRef.current = now;
+    initialTotalRef.current = ids.length;
+    gradedItemsRef.current = {};
+    queueIdsRef.current = ids;
+
+    setQueueIds(ids);
     setSelected([]);
     setSubmitted(false);
     setRevealed(false);
     setReviewedTodayInSession(0);
     setReviewing(true);
+
+    saveActiveReviewSession({
+      version: 1,
+      sessionId: nextSessionId,
+      title: '间隔重复复习',
+      queueIds: ids,
+      initialTotal: ids.length,
+      startedAt: now,
+      updatedAt: now,
+      reviewedCount: 0,
+      items: {},
+    });
   };
 
   const currentQuestion = reviewing
@@ -85,19 +140,64 @@ export const ReviewPage: React.FC = () => {
   const handleGrade = (rating: SRSRating) => {
     if (!currentQuestion) return;
     gradeSRS(currentQuestion.id, rating, true);
-    setReviewedTodayInSession((c) => c + 1);
-    setQueueIds((prev) => {
-      const rest = prev.slice(1);
-      // If rated Again (1), re-append near end of current session queue
-      if (rating === 1) {
-        const insertAt = Math.min(2, rest.length);
-        rest.splice(insertAt, 0, currentQuestion.id);
-      }
-      return rest;
+
+    const userAnswer = submitted ? selected.slice() : [];
+    const isCorrect = submitted
+      ? evaluateAnswer(currentQuestion, selected).isCorrect
+      : rating >= 3;
+    const nextItems: Record<string, SessionItemResult> = {
+      ...gradedItemsRef.current,
+      [currentQuestion.id]: {
+        questionId: currentQuestion.id,
+        userAnswer,
+        isCorrect,
+      },
+    };
+    gradedItemsRef.current = nextItems;
+
+    const now = Date.now();
+    const rec = buildReviewSessionRecord({
+      sessionId: sessionIdRef.current,
+      title: '间隔重复复习',
+      startedAt: startedAtRef.current,
+      finishedAt: now,
+      initialTotal: initialTotalRef.current,
+      itemsMap: nextItems,
     });
+    if (rec) {
+      void saveSessionRecord(rec);
+    }
+
+    const rest = queueIdsRef.current.slice(1);
+    // If rated Again (1), re-append near end of current session queue
+    if (rating === 1) {
+      const insertAt = Math.min(2, rest.length);
+      rest.splice(insertAt, 0, currentQuestion.id);
+    }
+    const nextReviewed = reviewedTodayInSession + 1;
+    queueIdsRef.current = rest;
+    setQueueIds(rest);
+    setReviewedTodayInSession(nextReviewed);
     setSelected([]);
     setSubmitted(false);
     setRevealed(false);
+
+    if (rest.length === 0) {
+      clearActiveReviewSession();
+      notify('今日复习已完成，记录已自动保存至「历史」', 'success');
+    } else {
+      saveActiveReviewSession({
+        version: 1,
+        sessionId: sessionIdRef.current,
+        title: '间隔重复复习',
+        queueIds: rest,
+        initialTotal: initialTotalRef.current,
+        startedAt: startedAtRef.current,
+        updatedAt: now,
+        reviewedCount: nextReviewed,
+        items: nextItems,
+      });
+    }
   };
 
   // Keyboard shortcuts during review
@@ -195,7 +295,10 @@ export const ReviewPage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setReviewing(false)}
+            onClick={() => {
+              clearActiveReviewSession();
+              setReviewing(false);
+            }}
             className="db-btn-ghost px-3 py-1 text-xs"
           >
             退出复习
@@ -271,11 +374,14 @@ export const ReviewPage: React.FC = () => {
           <CheckCircle2 size={44} className="mx-auto" style={{ color: 'var(--success)' }} />
           <h2 className="text-lg font-bold">今日待复习已全部清空</h2>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            本轮共完成 {reviewedTodayInSession} 次记忆评估，遗忘曲线已自动更新下次复习日期。
+            本轮共完成 {reviewedTodayInSession} 次记忆评估，遗忘曲线已自动更新下次复习日期，本轮复习记录已自动保存至「历史」。
           </p>
           <button
             type="button"
-            onClick={() => setReviewing(false)}
+            onClick={() => {
+              clearActiveReviewSession();
+              setReviewing(false);
+            }}
             className="db-btn-primary px-5 py-2 text-xs"
           >
             返回复习概览

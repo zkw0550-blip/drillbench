@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Play, RotateCcw, Shuffle, Zap } from 'lucide-react';
-import type { Difficulty, QuestionType, SessionItemResult, SRSRating } from '../types';
+import { CheckCircle2, History, Play, RotateCcw, Shuffle, Trash2, Zap } from 'lucide-react';
+import type { Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
+import {
+  type ActivePracticeSession,
+  type AttemptSnapshot,
+  buildPracticeSessionRecord,
+  clearActivePracticeSession,
+  hydratePracticeSnapshots,
+  loadActivePracticeSession,
+  saveActivePracticeSession,
+} from '../lib/sessionPersistence';
 import { generateId, shuffleArray } from '../lib/utils';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
 import { QuestionCard } from '../components/practice/QuestionCard';
-
-interface AttemptSnapshot {
-  selected: string[];
-  submitted: boolean;
-  isCorrect?: boolean;
-  revealed: boolean;
-  autoRemovedHint?: boolean;
-}
 
 export const PracticePage: React.FC = () => {
   const {
@@ -54,10 +55,16 @@ export const PracticePage: React.FC = () => {
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [snapshots, setSnapshots] = useState<Record<string, AttemptSnapshot>>({});
+  const [pausedDraft, setPausedDraft] = useState<ActivePracticeSession | null>(null);
   const [noteExpanded, setNoteExpanded] = useState(false);
+  const sessionIdRef = useRef<string>(generateId('rec'));
+  const snapshotsRef = useRef<Record<string, AttemptSnapshot>>({});
   const startedAtRef = useRef<number>(Date.now());
   const questionStartRef = useRef<number>(Date.now());
   const autoNextTimerRef = useRef<number | null>(null);
+  const restoredRef = useRef(false);
+
+  snapshotsRef.current = snapshots;
 
   const clearAutoNextTimer = useCallback(() => {
     if (autoNextTimerRef.current !== null) {
@@ -88,24 +95,79 @@ export const PracticePage: React.FC = () => {
     });
   }, [questions, progressMap, subject, tag, typeFilter, diffFilter, statusFilter]);
 
+  // Restore active practice session (or paused draft) when re-entering PracticePage
+  useEffect(() => {
+    if (restoredRef.current || questions.length === 0) return;
+    if (launchIntent?.target === 'practice') {
+      restoredRef.current = true;
+      return;
+    }
+    restoredRef.current = true;
+    const validIds = new Set(questions.map((q) => q.id));
+    const saved = loadActivePracticeSession(validIds);
+    if (!saved) return;
+    if (saved.paused) {
+      setPausedDraft(saved);
+      return;
+    }
+    sessionIdRef.current = saved.sessionId;
+    snapshotsRef.current = saved.snapshots;
+    startedAtRef.current = saved.startedAt;
+    questionStartRef.current = Date.now();
+    setQueueIds(saved.queueIds);
+    setIndex(saved.index);
+    setSnapshots(saved.snapshots);
+    setSessionTitle(saved.title);
+    setSessionMode(saved.mode);
+    setActive(true);
+  }, [questions, launchIntent]);
+
   const startSessionWithIds = useCallback(
-    (ids: string[], title: string, mode: 'practice' | 'wrong' = 'practice') => {
+    (
+      ids: string[],
+      title: string,
+      mode: 'practice' | 'wrong' = 'practice',
+      opts?: { preserveHistory?: boolean },
+    ) => {
       if (ids.length === 0) {
         notify('当前筛选条件下没有题目', 'warning');
         return;
       }
       clearAutoNextTimer();
+      const shouldHydrate =
+        opts?.preserveHistory ?? (mode === 'practice' && settings.preservePracticeHistory);
+      const hydrated = hydratePracticeSnapshots(ids, progressMap, shouldHydrate);
+      const now = Date.now();
+      const nextSessionId = generateId('rec');
+
+      sessionIdRef.current = nextSessionId;
+      snapshotsRef.current = hydrated.snapshots;
+      startedAtRef.current = now;
+      questionStartRef.current = now;
+
+      setPausedDraft(null);
       setQueueIds(ids);
-      setIndex(0);
-      setSnapshots({});
+      setIndex(hydrated.initialIndex);
+      setSnapshots(hydrated.snapshots);
       setSessionTitle(title);
       setSessionMode(mode);
       setNoteExpanded(false);
-      startedAtRef.current = Date.now();
-      questionStartRef.current = Date.now();
       setActive(true);
+
+      saveActivePracticeSession({
+        version: 1,
+        sessionId: nextSessionId,
+        title,
+        mode,
+        queueIds: ids,
+        index: hydrated.initialIndex,
+        snapshots: hydrated.snapshots,
+        startedAt: now,
+        updatedAt: now,
+        paused: false,
+      });
     },
-    [notify, clearAutoNextTimer],
+    [notify, clearAutoNextTimer, settings.preservePracticeHistory, progressMap],
   );
 
   // Handle cross-page launch intent (from Dashboard weak tags, Wrong Book, Bank, Search)
@@ -255,6 +317,71 @@ export const PracticePage: React.FC = () => {
     ],
   );
 
+  // Keep active practice draft synced across tab switches / refreshes
+  useEffect(() => {
+    if (!active || queueIds.length === 0) return;
+    saveActivePracticeSession({
+      version: 1,
+      sessionId: sessionIdRef.current,
+      title: sessionTitle,
+      mode: sessionMode,
+      queueIds,
+      index,
+      snapshots,
+      startedAt: startedAtRef.current,
+      updatedAt: Date.now(),
+      paused: false,
+    });
+  }, [active, queueIds, index, snapshots, sessionTitle, sessionMode]);
+
+  const commitAnswerSnapshot = useCallback(
+    (questionId: string, nextSnap: AttemptSnapshot) => {
+      const prevSnapshots = snapshotsRef.current;
+      const wasAllSubmitted =
+        queueIds.length > 0 && queueIds.every((id) => Boolean(prevSnapshots[id]?.submitted));
+      const nextSnapshots: Record<string, AttemptSnapshot> = {
+        ...prevSnapshots,
+        [questionId]: nextSnap,
+      };
+      snapshotsRef.current = nextSnapshots;
+      setSnapshots(nextSnapshots);
+
+      const now = Date.now();
+      const rec = buildPracticeSessionRecord({
+        sessionId: sessionIdRef.current,
+        mode: sessionMode,
+        title: sessionTitle,
+        startedAt: startedAtRef.current,
+        finishedAt: now,
+        queueIds,
+        snapshots: nextSnapshots,
+      });
+      if (rec) {
+        void saveSessionRecord(rec);
+      }
+
+      saveActivePracticeSession({
+        version: 1,
+        sessionId: sessionIdRef.current,
+        title: sessionTitle,
+        mode: sessionMode,
+        queueIds,
+        index,
+        snapshots: nextSnapshots,
+        startedAt: startedAtRef.current,
+        updatedAt: now,
+        paused: false,
+      });
+
+      const isNowAllSubmitted =
+        queueIds.length > 0 && queueIds.every((id) => Boolean(nextSnapshots[id]?.submitted));
+      if (!wasAllSubmitted && isNowAllSubmitted) {
+        notify('本轮题目已全部完成，记录已自动保存至「历史」', 'success');
+      }
+    },
+    [queueIds, sessionMode, sessionTitle, index, saveSessionRecord, notify],
+  );
+
   const handleSelectOption = useCallback(
     (key: string) => {
       if (!currentQuestion || currentSnap.submitted || currentSnap.revealed) return;
@@ -269,16 +396,14 @@ export const PracticePage: React.FC = () => {
           Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)),
         );
         const res = recordAnswer(currentQuestion.id, [key], { studySeconds: elapsedSec });
-        setSnapshots((prev) => ({
-          ...prev,
-          [currentQuestion.id]: {
-            selected: [key],
-            submitted: true,
-            isCorrect: res.isCorrect,
-            revealed: true,
-            autoRemovedHint: res.autoRemovedFromWrong,
-          },
-        }));
+        commitAnswerSnapshot(currentQuestion.id, {
+          selected: [key],
+          submitted: true,
+          isCorrect: res.isCorrect,
+          revealed: true,
+          autoRemovedHint: res.autoRemovedFromWrong,
+          fromHistory: false,
+        });
         scheduleAutoNextIfCorrect(res.isCorrect, index);
         return;
       }
@@ -293,7 +418,9 @@ export const PracticePage: React.FC = () => {
             ? cur.selected.filter((k) => k !== key)
             : [...cur.selected, key].sort();
         }
-        return { ...prev, [currentQuestion.id]: { ...cur, selected: nextSel } };
+        const next = { ...prev, [currentQuestion.id]: { ...cur, selected: nextSel } };
+        snapshotsRef.current = next;
+        return next;
       });
     },
     [
@@ -302,6 +429,7 @@ export const PracticePage: React.FC = () => {
       currentSnap.revealed,
       settings.fastPracticeMode,
       recordAnswer,
+      commitAnswerSnapshot,
       scheduleAutoNextIfCorrect,
       index,
     ],
@@ -311,45 +439,102 @@ export const PracticePage: React.FC = () => {
     if (!currentQuestion || currentSnap.submitted || currentSnap.selected.length === 0) return;
     const elapsedSec = Math.max(1, Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)));
     const res = recordAnswer(currentQuestion.id, currentSnap.selected, { studySeconds: elapsedSec });
-    setSnapshots((prev) => ({
-      ...prev,
-      [currentQuestion.id]: {
-        ...currentSnap,
-        submitted: true,
-        isCorrect: res.isCorrect,
-        revealed: true,
-        autoRemovedHint: res.autoRemovedFromWrong,
-      },
-    }));
+    commitAnswerSnapshot(currentQuestion.id, {
+      ...currentSnap,
+      submitted: true,
+      isCorrect: res.isCorrect,
+      revealed: true,
+      autoRemovedHint: res.autoRemovedFromWrong,
+      fromHistory: false,
+    });
     scheduleAutoNextIfCorrect(res.isCorrect, index);
-  }, [currentQuestion, currentSnap, recordAnswer, scheduleAutoNextIfCorrect, index]);
+  }, [
+    currentQuestion,
+    currentSnap,
+    recordAnswer,
+    commitAnswerSnapshot,
+    scheduleAutoNextIfCorrect,
+    index,
+  ]);
+
+  const handleRedoCurrentQuestion = useCallback(() => {
+    if (!currentQuestion) return;
+    clearAutoNextTimer();
+    const next: Record<string, AttemptSnapshot> = {
+      ...snapshotsRef.current,
+      [currentQuestion.id]: {
+        selected: [],
+        submitted: false,
+        revealed: false,
+        fromHistory: false,
+      },
+    };
+    snapshotsRef.current = next;
+    setSnapshots(next);
+    questionStartRef.current = Date.now();
+  }, [currentQuestion, clearAutoNextTimer]);
+
+  const handleResumeDraft = useCallback(() => {
+    if (!pausedDraft) return;
+    clearAutoNextTimer();
+    sessionIdRef.current = pausedDraft.sessionId;
+    snapshotsRef.current = pausedDraft.snapshots;
+    startedAtRef.current = pausedDraft.startedAt;
+    questionStartRef.current = Date.now();
+    setQueueIds(pausedDraft.queueIds);
+    setIndex(pausedDraft.index);
+    setSnapshots(pausedDraft.snapshots);
+    setSessionTitle(pausedDraft.title);
+    setSessionMode(pausedDraft.mode);
+    setNoteExpanded(false);
+    setPausedDraft(null);
+    setActive(true);
+    saveActivePracticeSession({
+      ...pausedDraft,
+      paused: false,
+      updatedAt: Date.now(),
+    });
+  }, [pausedDraft, clearAutoNextTimer]);
 
   const handleFinishSession = async () => {
     clearAutoNextTimer();
-    const items: SessionItemResult[] = sessionQuestions.map((q) => {
-      const snap = snapshots[q.id];
-      return {
-        questionId: q.id,
-        userAnswer: snap?.selected ?? [],
-        isCorrect: Boolean(snap?.isCorrect),
-      };
+    const latestSnapshots = snapshotsRef.current;
+    const now = Date.now();
+    const rec = buildPracticeSessionRecord({
+      sessionId: sessionIdRef.current,
+      mode: sessionMode,
+      title: sessionTitle,
+      startedAt: startedAtRef.current,
+      finishedAt: now,
+      queueIds,
+      snapshots: latestSnapshots,
     });
-    const answered = items.filter((i) => i.userAnswer.length > 0 && snapshots[i.questionId]?.submitted);
-    const correct = answered.filter((i) => i.isCorrect).length;
-    if (answered.length > 0) {
-      await saveSessionRecord({
-        id: generateId('rec'),
-        mode: sessionMode,
+    if (rec) {
+      await saveSessionRecord(rec);
+      notify(`练习记录已自动保存：答对 ${rec.correctCount} / ${rec.answeredCount} 题`, 'success');
+    }
+
+    const totalSubmitted = sessionQuestions.filter((q) => latestSnapshots[q.id]?.submitted).length;
+    const allSubmitted = sessionQuestions.length > 0 && totalSubmitted === sessionQuestions.length;
+
+    if (allSubmitted || totalSubmitted === 0) {
+      clearActivePracticeSession();
+      setPausedDraft(null);
+    } else {
+      const paused: ActivePracticeSession = {
+        version: 1,
+        sessionId: sessionIdRef.current,
         title: sessionTitle,
+        mode: sessionMode,
+        queueIds,
+        index,
+        snapshots: latestSnapshots,
         startedAt: startedAtRef.current,
-        finishedAt: Date.now(),
-        durationSec: Math.round((Date.now() - startedAtRef.current) / 1000),
-        totalQuestions: sessionQuestions.length,
-        answeredCount: answered.length,
-        correctCount: correct,
-        items,
-      });
-      notify(`已保存练习记录：答对 ${correct} / ${answered.length} 题`, 'success');
+        updatedAt: now,
+        paused: true,
+      };
+      saveActivePracticeSession(paused);
+      setPausedDraft(paused);
     }
     setActive(false);
   };
@@ -440,14 +625,55 @@ export const PracticePage: React.FC = () => {
   ]);
 
   if (!active) {
+    const draftAnsweredCount = pausedDraft
+      ? pausedDraft.queueIds.filter((id) => Boolean(pausedDraft.snapshots[id]?.submitted)).length
+      : 0;
     return (
       <div className="mx-auto max-w-3xl space-y-5">
         <div>
           <h1 className="text-lg font-bold">顺序 / 专项 / 随机刷题</h1>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            选择练习范围后进入高密度沉浸刷题工作区，支持快捷键与实时解析反馈
+            选择练习范围后进入高密度沉浸刷题工作区，所有作答记录自动永久保存，除非手动删除历史
           </p>
         </div>
+
+        {pausedDraft && (
+          <div
+            className="db-card flex flex-wrap items-center justify-between gap-3 border-l-[3px] px-4 py-3"
+            style={{ borderLeftColor: 'var(--accent)', background: 'var(--accent-soft)' }}
+          >
+            <div className="text-xs">
+              <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                上次未完成的刷题进度：{pausedDraft.title}
+              </div>
+              <div className="mt-0.5 font-mono-code" style={{ color: 'var(--text-secondary)' }}>
+                已答 {draftAnsweredCount} / {pausedDraft.queueIds.length} 题 · 停留在第{' '}
+                {pausedDraft.index + 1} 题
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResumeDraft}
+                className="db-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs"
+              >
+                <Play size={12} /> 继续刷题
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearActivePracticeSession();
+                  setPausedDraft(null);
+                  notify('已清除暂存进度（既往历史记录已保留）', 'info');
+                }}
+                className="db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                title="仅清除未完成暂存，不会删除历史记录"
+              >
+                <Trash2 size={12} /> 清除暂存
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="db-card space-y-4 p-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -541,42 +767,57 @@ export const PracticePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Fast Drill Mode Options */}
+          {/* Fast Drill & History Persistence Options */}
           <div
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border px-3.5 py-2.5 text-xs"
+            className="space-y-2.5 rounded-lg border px-3.5 py-2.5 text-xs"
             style={{
-              borderColor: settings.fastPracticeMode ? 'rgba(255, 161, 22, 0.45)' : 'var(--border)',
+              borderColor: settings.fastPracticeMode ? 'var(--accent)' : 'var(--border)',
               background: settings.fastPracticeMode ? 'var(--accent-soft)' : 'var(--bg-elevated)',
             }}
           >
-            <label className="flex cursor-pointer items-center gap-2 font-medium" style={{ color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-primary)' }}>
-              <input
-                type="checkbox"
-                checked={settings.fastPracticeMode}
-                onChange={(e) => {
-                  clearAutoNextTimer();
-                  updateSettings({ fastPracticeMode: e.target.checked });
-                }}
-                className="accent-[var(--accent)]"
-              />
-              <Zap size={13} />
-              快刷模式（单选/判断点选即判分，无需确认）
-            </label>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <label className="flex cursor-pointer items-center gap-2 font-medium" style={{ color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-primary)' }}>
+                <input
+                  type="checkbox"
+                  checked={settings.fastPracticeMode}
+                  onChange={(e) => {
+                    clearAutoNextTimer();
+                    updateSettings({ fastPracticeMode: e.target.checked });
+                  }}
+                  className="accent-[var(--accent)]"
+                />
+                <Zap size={13} />
+                快刷模式（单选/判断点选即判分，无需确认）
+              </label>
+              <label
+                className="flex cursor-pointer items-center gap-2"
+                style={{ color: settings.fastPracticeMode ? 'var(--text-secondary)' : 'var(--text-muted)' }}
+              >
+                <input
+                  type="checkbox"
+                  disabled={!settings.fastPracticeMode}
+                  checked={settings.fastAutoNextOnCorrect}
+                  onChange={(e) => {
+                    clearAutoNextTimer();
+                    updateSettings({ fastAutoNextOnCorrect: e.target.checked });
+                  }}
+                  className="accent-[var(--accent)]"
+                />
+                答对自动跳下一题（答错停留看解析）
+              </label>
+            </div>
             <label
-              className="flex cursor-pointer items-center gap-2"
-              style={{ color: settings.fastPracticeMode ? 'var(--text-secondary)' : 'var(--text-muted)' }}
+              className="flex cursor-pointer items-center gap-2 border-t pt-2"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
             >
               <input
                 type="checkbox"
-                disabled={!settings.fastPracticeMode}
-                checked={settings.fastAutoNextOnCorrect}
-                onChange={(e) => {
-                  clearAutoNextTimer();
-                  updateSettings({ fastAutoNextOnCorrect: e.target.checked });
-                }}
+                checked={settings.preservePracticeHistory}
+                onChange={(e) => updateSettings({ preservePracticeHistory: e.target.checked })}
                 className="accent-[var(--accent)]"
               />
-              答对自动跳下一题（答错停留看解析）
+              <History size={13} />
+              保留既往作答记录（进入刷题自动显示上次作答与解析，除非手动删除历史）
             </label>
           </div>
 
@@ -600,7 +841,7 @@ export const PracticePage: React.FC = () => {
                   handleStartFromConfig();
                 }}
                 className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
-                style={{ borderColor: 'rgba(255, 161, 22, 0.5)', color: 'var(--accent)' }}
+                style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
               >
                 <Zap size={14} /> 快刷模式
               </button>
@@ -640,6 +881,7 @@ export const PracticePage: React.FC = () => {
   const submittedCount = sessionQuestions.filter((q) => snapshots[q.id]?.submitted).length;
   const correctCount = sessionQuestions.filter((q) => snapshots[q.id]?.isCorrect).length;
   const accPct = submittedCount > 0 ? Math.round((correctCount / submittedCount) * 100) : 0;
+  const allCompleted = sessionQuestions.length > 0 && submittedCount === sessionQuestions.length;
 
   return (
     <div className="space-y-4">
@@ -654,6 +896,18 @@ export const PracticePage: React.FC = () => {
           </span>
           <span className="font-mono-code" style={{ color: accPct >= 70 ? 'var(--success)' : submittedCount > 0 ? 'var(--hard)' : 'var(--text-muted)' }}>
             正确率 {submittedCount > 0 ? `${accPct}%` : '--'}
+          </span>
+          <span
+            className="inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium"
+            style={{
+              borderColor: 'var(--success)',
+              background: 'var(--success-soft)',
+              color: 'var(--success)',
+            }}
+            title="每答一题都会自动写入本地历史记录，除非你手动删除历史"
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--success)' }} />
+            自动保存历史
           </span>
         </div>
 
@@ -702,24 +956,78 @@ export const PracticePage: React.FC = () => {
             type="button"
             onClick={() => {
               clearAutoNextTimer();
+              const nextSessionId = generateId('rec');
+              const now = Date.now();
+              sessionIdRef.current = nextSessionId;
+              snapshotsRef.current = {};
+              startedAtRef.current = now;
+              questionStartRef.current = now;
               setSnapshots({});
               setIndex(0);
-              startedAtRef.current = Date.now();
-              notify('已重置本轮进度', 'info');
+              saveActivePracticeSession({
+                version: 1,
+                sessionId: nextSessionId,
+                title: sessionTitle,
+                mode: sessionMode,
+                queueIds,
+                index: 0,
+                snapshots: {},
+                startedAt: now,
+                updatedAt: now,
+                paused: false,
+              });
+              notify('已开启新一轮作答（既往历史记录仍已保留）', 'info');
             }}
             className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
+            title="开启新一轮重新作答，不会删除已保存的历史记录"
           >
-            <RotateCcw size={13} /> 重置
+            <RotateCcw size={13} /> 重置本轮
           </button>
           <button
             type="button"
             onClick={handleFinishSession}
             className="db-btn-primary flex items-center gap-1 px-3 py-1 text-xs"
           >
-            <CheckCircle2 size={13} /> 结束并保存
+            <CheckCircle2 size={13} /> 完成 / 切换范围
           </button>
         </div>
       </div>
+
+      {/* Completion Banner */}
+      {allCompleted && (
+        <div
+          className="db-card flex flex-wrap items-center justify-between gap-3 border-l-[3px] px-4 py-3 text-xs"
+          style={{ borderLeftColor: 'var(--success)', background: 'var(--success-soft)' }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <CheckCircle2 size={15} style={{ color: 'var(--success)' }} />
+            <span className="font-semibold" style={{ color: 'var(--success)' }}>
+              本轮全部 {sessionQuestions.length} 题已完成
+            </span>
+            <span className="font-mono-code" style={{ color: 'var(--text-primary)' }}>
+              答对 {correctCount} 题 · 正确率 {accPct}%
+            </span>
+            <span style={{ color: 'var(--text-secondary)' }}>（既往记录已自动永久保存）</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveView('history')}
+              className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
+              style={{ background: 'var(--bg-surface)' }}
+            >
+              <History size={12} /> 去历史回看
+            </button>
+            <button
+              type="button"
+              onClick={handleFinishSession}
+              className="db-btn-primary px-2.5 py-1 text-xs"
+            >
+              切换刷题范围
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       {currentQuestion ? (
@@ -735,15 +1043,21 @@ export const PracticePage: React.FC = () => {
             revealed={currentSnap.revealed}
             autoRemovedHint={currentSnap.autoRemovedHint}
             fastMode={settings.fastPracticeMode}
+            isHistoricalTrace={currentSnap.fromHistory}
+            onRedoQuestion={handleRedoCurrentQuestion}
             noteExpanded={noteExpanded}
             onToggleNote={() => setNoteExpanded((v) => !v)}
             onSelectOption={handleSelectOption}
             onSubmit={handleSubmit}
             onToggleReveal={() =>
-              setSnapshots((prev) => ({
-                ...prev,
-                [currentQuestion.id]: { ...currentSnap, revealed: !currentSnap.revealed },
-              }))
+              setSnapshots((prev) => {
+                const next = {
+                  ...prev,
+                  [currentQuestion.id]: { ...currentSnap, revealed: !currentSnap.revealed },
+                };
+                snapshotsRef.current = next;
+                return next;
+              })
             }
             onToggleBookmark={() => toggleBookmark(currentQuestion.id)}
             onToggleWrongBook={() => {

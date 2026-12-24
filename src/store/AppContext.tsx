@@ -13,6 +13,9 @@ import type {
 } from '../types';
 import {
   clearAllData as dbClearAllData,
+  clearDailyLogs as dbClearDailyLogs,
+  clearRecords as dbClearRecords,
+  DEFAULT_SETTINGS,
   deleteQuestions as dbDeleteQuestions,
   deleteRecord as dbDeleteRecord,
   INITIALIZED_STORAGE_KEY,
@@ -26,6 +29,13 @@ import {
   replaceAllData,
   saveSettings,
 } from '../lib/db';
+import {
+  clearActivePracticeSession,
+  clearActiveReviewSession,
+  loadActivePracticeSession,
+  loadActiveReviewSession,
+  resetProgressAnswerHistory,
+} from '../lib/sessionPersistence';
 import { evaluateAnswer } from '../lib/scoring';
 import { applySRSRating, createInitialSRS, getDueQuestionIds } from '../lib/srs';
 import { buildSampleQuestions } from '../lib/sampleData';
@@ -147,6 +157,8 @@ interface AppContextValue {
   enrollInSRS: (questionIds: string[]) => Promise<number>;
   saveSessionRecord: (record: SessionRecord) => Promise<void>;
   deleteSessionRecord: (id: string) => Promise<void>;
+  clearSessionRecords: () => Promise<void>;
+  clearPracticeHistory: (opts?: { alsoClearWrongBookAndSRS?: boolean }) => Promise<void>;
 
   // Settings & Maintenance
   updateSettings: (patch: Partial<AppSettings>) => void;
@@ -270,6 +282,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Initial load from IndexedDB + auto-seed demo questions on very first visit
   useEffect(() => {
     let active = true;
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => {});
+    }
     (async () => {
       try {
         const loaded = await loadAllData();
@@ -733,14 +748,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const saveSessionRecord = useCallback(async (record: SessionRecord) => {
+    setRecords((prev) => {
+      const existing = prev.find((r) => r.id === record.id);
+      if (existing && existing.finishedAt > record.finishedAt) {
+        return prev;
+      }
+      return [record, ...prev.filter((r) => r.id !== record.id)].sort(
+        (a, b) => b.finishedAt - a.finishedAt,
+      );
+    });
     await putRecord(record);
-    setRecords((prev) => [record, ...prev.filter((r) => r.id !== record.id)]);
   }, []);
 
   const deleteSessionRecord = useCallback(async (id: string) => {
     await dbDeleteRecord(id);
     setRecords((prev) => prev.filter((r) => r.id !== id));
+    if (loadActivePracticeSession()?.sessionId === id) {
+      clearActivePracticeSession();
+    }
+    if (loadActiveReviewSession()?.sessionId === id) {
+      clearActiveReviewSession();
+    }
   }, []);
+
+  const clearSessionRecords = useCallback(async () => {
+    await dbClearRecords();
+    clearActivePracticeSession();
+    clearActiveReviewSession();
+    setRecords([]);
+    notify('已清空全部历史答卷记录', 'info');
+  }, [notify]);
+
+  const clearPracticeHistory = useCallback(
+    async (opts?: { alsoClearWrongBookAndSRS?: boolean }) => {
+      const alsoClearWrongBookAndSRS = Boolean(opts?.alsoClearWrongBookAndSRS);
+      await Promise.all([dbClearRecords(), dbClearDailyLogs()]);
+      clearActivePracticeSession();
+      clearActiveReviewSession();
+      const nextMap = resetProgressAnswerHistory(progressRef.current, alsoClearWrongBookAndSRS);
+      await putProgressBatch(Object.values(nextMap));
+      progressRef.current = nextMap;
+      setProgressMap(nextMap);
+      setRecords([]);
+      dailyRef.current = {};
+      setDailyLogs({});
+      notify(
+        alsoClearWrongBookAndSRS
+          ? '已清空全部历史记录、作答痕迹、错题本与复习计划（题库/收藏/笔记已保留）'
+          : '已清空全部历史记录与作答痕迹（题库/错题本/复习计划/收藏/笔记已保留）',
+        'info',
+      );
+    },
+    [notify],
+  );
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
@@ -798,6 +858,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new Error('无效的备份文件格式');
       }
       await replaceAllData(parsed);
+      clearActivePracticeSession();
+      clearActiveReviewSession();
       localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
       const pMap: Record<string, QuestionProgress> = {};
       for (const p of parsed.progress ?? []) pMap[p.questionId] = p;
@@ -805,11 +867,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       for (const d of parsed.dailyLogs ?? []) dMap[d.date] = d;
       setQuestions(parsed.questions);
       setProgressMap(pMap);
-      setRecords(parsed.records ?? []);
+      setRecords((parsed.records ?? []).slice().sort((a, b) => b.finishedAt - a.finishedAt));
       setDailyLogs(dMap);
       if (parsed.settings) {
-        saveSettings(parsed.settings);
-        setSettings(parsed.settings);
+        const mergedSettings: AppSettings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+        saveSettings(mergedSettings);
+        setSettings(mergedSettings);
       }
       notify(`已恢复备份：共 ${parsed.questions.length} 道题目`, 'success');
     },
@@ -818,6 +881,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetAllData = useCallback(async () => {
     await dbClearAllData();
+    clearActivePracticeSession();
+    clearActiveReviewSession();
     localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
     setQuestions([]);
     setProgressMap({});
@@ -939,6 +1004,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     enrollInSRS,
     saveSessionRecord,
     deleteSessionRecord,
+    clearSessionRecords,
+    clearPracticeHistory,
     updateSettings,
     toggleTheme,
     clearDemoQuestions,

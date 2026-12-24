@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reciteMaskByDefault: false,
   fastPracticeMode: false,
   fastAutoNextOnCorrect: true,
+  preservePracticeHistory: true,
   geminiMode: 'panel',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
@@ -167,6 +168,20 @@ export async function deleteRecord(id: string): Promise<void> {
   });
 }
 
+export async function clearRecords(): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.records, (store) => {
+    store.clear();
+  });
+}
+
+export async function clearDailyLogs(): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.dailyLogs, (store) => {
+    store.clear();
+  });
+}
+
 export async function putDailyLog(log: DailyActivity): Promise<void> {
   const db = await openDB();
   await runWrite(db, STORES.dailyLogs, (store) => {
@@ -256,6 +271,10 @@ export function loadSettings(): AppSettings {
         typeof parsed.fastAutoNextOnCorrect === 'boolean'
           ? parsed.fastAutoNextOnCorrect
           : DEFAULT_SETTINGS.fastAutoNextOnCorrect,
+      preservePracticeHistory:
+        typeof parsed.preservePracticeHistory === 'boolean'
+          ? parsed.preservePracticeHistory
+          : DEFAULT_SETTINGS.preservePracticeHistory,
       geminiMode: parsed.geminiMode === 'web' ? 'web' : 'panel',
       geminiApiKey:
         typeof parsed.geminiApiKey === 'string'

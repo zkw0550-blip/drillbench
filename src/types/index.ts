@@ -93,6 +93,7 @@ export interface AppSettings {
   reciteMaskByDefault: boolean;
   fastPracticeMode: boolean;
   fastAutoNextOnCorrect: boolean;
+  preservePracticeHistory: boolean;
   geminiMode: GeminiMode;
   geminiApiKey: string;
   geminiModel: string;

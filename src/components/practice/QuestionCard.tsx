@@ -9,6 +9,7 @@ import {
   EyeOff,
   Flag,
   NotebookPen,
+  RotateCcw,
   Sparkles,
   Star,
   XCircle,
@@ -48,6 +49,8 @@ export interface QuestionCardProps {
   onlyExplainMode?: boolean;
   autoRemovedHint?: boolean;
   fastMode?: boolean;
+  isHistoricalTrace?: boolean;
+  onRedoQuestion?: () => void;
   extraFooter?: React.ReactNode;
 }
 
@@ -78,6 +81,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onlyExplainMode = false,
   autoRemovedHint = false,
   fastMode = false,
+  isHistoricalTrace = false,
+  onRedoQuestion,
   extraFooter,
 }) => {
   const [localNoteOpen, setLocalNoteOpen] = useState(false);
@@ -450,6 +455,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     已连续答对，自动移出错题本
                   </span>
                 )}
+                {isHistoricalTrace && (
+                  <span
+                    className="rounded-[2px] border px-2 py-0.5 text-[11px] font-medium"
+                    style={{
+                      borderColor: 'var(--info)',
+                      background: 'var(--info-soft)',
+                      color: 'var(--info)',
+                    }}
+                  >
+                    上次作答记录
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3 font-mono-code text-xs">
@@ -463,6 +480,16 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   <span style={{ color: 'var(--text-secondary)' }}>
                     你的选择：{formatAnswerDisplay(question.type, selectedAnswer)}
                   </span>
+                )}
+                {mode === 'practice' && showResult && onRedoQuestion && (
+                  <button
+                    type="button"
+                    onClick={onRedoQuestion}
+                    className="db-btn-ghost flex items-center gap-1 px-2 py-0.5 font-sans text-[11px] font-medium"
+                    title="仅重做本题，不影响其他题目的既往记录"
+                  >
+                    <RotateCcw size={12} /> 重做本题
+                  </button>
                 )}
               </div>
             </div>
@@ -488,11 +515,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 <button
                   type="button"
                   onClick={onAskGemini}
-                  className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
+                  className="flex items-center gap-1.5 rounded-[3px] border px-3 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
                   style={{
-                    borderColor: 'rgba(129, 140, 248, 0.45)',
-                    background: 'rgba(99, 102, 241, 0.12)',
-                    color: '#a5b4fc',
+                    borderColor: 'var(--info)',
+                    background: 'var(--info-soft)',
+                    color: 'var(--info)',
                   }}
                 >
                   <Sparkles size={13} /> 让 Antigravity / Gemini 深度剖析本题
