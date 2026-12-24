@@ -6,6 +6,7 @@ import type {
   QuestionProgress,
   SessionRecord,
 } from '../types';
+import { DEFAULT_RHINE_APPEARANCE, normalizeThemeSettings } from './rhineTheme';
 
 const DB_NAME = 'drillbench_db';
 const DB_VERSION = 1;
@@ -22,7 +23,7 @@ export const THEME_STORAGE_KEY = 'drillbench_theme';
 export const INITIALIZED_STORAGE_KEY = 'drillbench_initialized';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'light',
+  ...DEFAULT_RHINE_APPEARANCE,
   dailyGoal: 20,
   autoRemoveWrongAfter: 2,
   shortcutsEnabled: true,
@@ -247,6 +248,7 @@ export function loadSettings(): AppSettings {
       savedTheme === 'light' || parsed.theme === 'light' ? 'light' : 'dark';
     return {
       theme,
+      ...normalizeThemeSettings(parsed),
       dailyGoal:
         typeof parsed.dailyGoal === 'number' && parsed.dailyGoal >= 1
           ? Math.round(parsed.dailyGoal)
@@ -299,6 +301,7 @@ export function saveSettings(settings: AppSettings): void {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     localStorage.setItem(THEME_STORAGE_KEY, settings.theme);
     document.documentElement.dataset.theme = settings.theme;
+    document.documentElement.dataset.accent = settings.accentColor;
   } catch {
     // ignore storage quota errors
   }

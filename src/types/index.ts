@@ -85,8 +85,21 @@ export interface DailyActivity {
 
 export type GeminiMode = 'panel' | 'web';
 
+export type RhineAccentId = 'orange' | 'amber' | 'teal' | 'blue' | 'emerald';
+export type RhineBgPattern = 'grid' | 'diagonal' | 'horizon' | 'isometric' | 'minimal';
+export type BootSplashMode = 'session' | 'always' | 'off';
+
 export interface AppSettings {
   theme: 'dark' | 'light';
+  accentColor: RhineAccentId;
+  bgPattern: RhineBgPattern;
+  showWatermark: boolean;
+  showAmbientGlow: boolean;
+  bootSplashMode: BootSplashMode;
+  bootSoundEnabled: boolean;
+  operatorName: string;
+  operatorId: string;
+  welcomeSubtitle: string;
   dailyGoal: number;
   autoRemoveWrongAfter: number; // 0 = manual only
   shortcutsEnabled: boolean;

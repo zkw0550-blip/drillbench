@@ -13,6 +13,7 @@ import {
   PenLine,
   Search,
   Settings,
+  SlidersHorizontal,
   Smartphone,
   Star,
   Sun,
@@ -44,6 +45,8 @@ export const TopNav: React.FC = () => {
     setSearchOpen,
     setShortcutsOpen,
     setSettingsOpen,
+    themeConsoleOpen,
+    setThemeConsoleOpen,
     setSyncModalOpen,
     syncConnected,
   } = useApp();
@@ -99,16 +102,17 @@ export const TopNav: React.FC = () => {
           >
             <span
               className="flex h-7 w-7 items-center justify-center rounded-[2px]"
-              style={{ background: '#1a1e24', border: '1px solid var(--border-strong)' }}
+              style={{ background: '#171a1f', border: '1px solid var(--border-strong)' }}
             >
               <svg width="20" height="20" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-                <circle cx="64" cy="60" r="34" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.88" />
-                <line x1="64" y1="14" x2="64" y2="34" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
-                <line x1="64" y1="86" x2="64" y2="106" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
-                <line x1="18" y1="60" x2="38" y2="60" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
-                <line x1="90" y1="60" x2="110" y2="60" stroke="#faf8f3" strokeWidth="5" strokeOpacity="0.7" />
-                <polygon points="64,37 87,60 64,83 41,60" stroke="#c99738" strokeWidth="6" />
-                <circle cx="64" cy="60" r="10" fill="#d95326" />
+                <circle cx="64" cy="64" r="46" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.34" />
+                <circle cx="64" cy="64" r="38" stroke="#faf9f5" strokeWidth="5" strokeOpacity="0.86" />
+                <line x1="64" y1="8" x2="64" y2="24" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.7" />
+                <line x1="64" y1="104" x2="64" y2="120" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.7" />
+                <line x1="8" y1="64" x2="24" y2="64" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.7" />
+                <line x1="104" y1="64" x2="120" y2="64" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.7" />
+                <polyline points="52,44 40,64 52,84 76,84 88,64 76,44" stroke="#faf9f5" strokeWidth="6" strokeLinejoin="miter" />
+                <rect x="55" y="55" width="18" height="18" fill="var(--accent)" />
               </svg>
             </span>
             <span className="flex flex-col items-start leading-none">
@@ -250,6 +254,22 @@ export const TopNav: React.FC = () => {
             title="快捷键说明 (?)"
           >
             <Keyboard size={15} />
+          </button>
+
+          {/* Rhine Theme & Boot Console */}
+          <button
+            type="button"
+            onClick={() => setThemeConsoleOpen(!themeConsoleOpen)}
+            className="flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
+            style={{
+              borderColor: themeConsoleOpen ? 'var(--accent)' : 'var(--border)',
+              background: themeConsoleOpen ? 'var(--accent-soft)' : 'transparent',
+              color: themeConsoleOpen ? 'var(--accent)' : 'var(--text-secondary)',
+            }}
+            title="莱茵主题与启动动画控制台"
+            aria-label="莱茵主题与启动动画控制台"
+          >
+            <SlidersHorizontal size={15} />
           </button>
 
           {/* Theme toggle */}

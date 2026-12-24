@@ -6,6 +6,8 @@ import {
   FileUp,
   Flame,
   PenLine,
+  Play,
+  SlidersHorizontal,
   Target,
   Timer,
   TrendingUp,
@@ -29,6 +31,8 @@ export const DashboardPage: React.FC = () => {
     todayActivity,
     setActiveView,
     setImportOpen,
+    setThemeConsoleOpen,
+    replayBootSplash,
     launchSession,
   } = useApp();
 
@@ -69,7 +73,7 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Hero / Rhine Lab Research Dossier Banner */}
+      {/* Hero / Rhine Lab Research Terminal Banner */}
       <div
         className="db-card overflow-hidden"
         style={{
@@ -78,11 +82,12 @@ export const DashboardPage: React.FC = () => {
         }}
       >
         <div className="rhine-stripe" />
-        <div className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center">
-          <div className="space-y-1.5">
+        <div className="relative flex flex-col justify-between gap-5 p-5 lg:flex-row lg:items-center">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 pb-0.5">
-              <span className="rhine-micro" style={{ color: 'var(--text-muted)' }}>
-                RHINE LAB // BIO-PSYCHOLOGY TERMINAL
+              <span className="rhine-micro inline-flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
+                ACCESS LEVEL: 03 INTERNAL // {settings.operatorId || 'LAB-01'}+
               </span>
               <span
                 className="rhine-micro inline-flex items-center gap-1.5"
@@ -95,19 +100,43 @@ export const DashboardPage: React.FC = () => {
                 LOCAL-DB ONLINE
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight">莱茵生命 · 研习终端</h1>
-              <span
-                className="rounded-[2px] border px-2 py-0.5 font-mono-code text-[10px] font-semibold tracking-wider uppercase"
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono-code text-sm font-bold tracking-[0.14em]" style={{ color: 'var(--text-secondary)' }}>
+                WELCOME TO
+              </span>
+              <h1
+                className="inline-block px-2.5 py-0.5 font-mono-code text-xl font-bold tracking-[0.1em] sm:text-2xl"
                 style={{
-                  borderColor: 'var(--accent)',
-                  background: 'var(--accent-soft)',
-                  color: 'var(--accent)',
+                  background: 'var(--ink-invert-bg)',
+                  color: 'var(--ink-invert-fg)',
                 }}
               >
-                OFFLINE // LOCAL-DB
+                DRILLBENCH
+              </h1>
+              <span className="rhine-micro" style={{ color: 'var(--text-muted)' }}>
+                {settings.welcomeSubtitle || 'INTERNAL TERMINAL'}
               </span>
             </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              <span className="font-mono-code">
+                OPERATOR: <strong style={{ color: 'var(--text-secondary)' }}>{settings.operatorName || 'RESEARCHER'}</strong>
+              </span>
+              <svg width="68" height="10" viewBox="0 0 68 10" aria-hidden="true" className="opacity-55">
+                {[0, 4, 7, 12, 15, 21, 24, 29, 34, 38, 43, 47, 52, 56, 61, 65].map((x, idx) => (
+                  <rect
+                    key={x}
+                    x={x}
+                    y={0}
+                    width={idx % 3 === 0 ? 2.4 : 1.2}
+                    height={10}
+                    fill="var(--text-primary)"
+                  />
+                ))}
+              </svg>
+            </div>
+
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
               今日已完成{' '}
               <strong className="font-mono-code" style={{ color: 'var(--text-primary)' }}>
@@ -116,7 +145,7 @@ export const DashboardPage: React.FC = () => {
               / {settings.dailyGoal} 题（学习 {formatDurationHuman(todayActivity.studySeconds)}）
               {dueQuestionIds.length > 0 && ` · 有 ${dueQuestionIds.length} 道待间隔复习`}
             </p>
-            <div className="flex max-w-md items-center gap-2.5 pt-1">
+            <div className="flex max-w-md items-center gap-2.5 pt-0.5">
               <div className="h-2 flex-1 overflow-hidden rounded-[2px]" style={{ background: 'var(--border)' }}>
                 <div
                   className="h-full transition-all duration-300"
@@ -135,52 +164,72 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => launchSession({ target: 'practice', order: 'unattempted', autoStart: true })}
-              className="db-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs"
-            >
-              <PenLine size={14} /> 开始刷题
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                launchSession({
-                  target: 'practice',
-                  order: 'unattempted',
-                  autoStart: true,
-                  fastMode: true,
-                  label: '极速快刷',
-                })
-              }
-              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
-              style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-            >
-              <Zap size={14} /> 快刷模式
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('review')}
-              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-            >
-              <BrainCircuit size={14} /> 今日复习 ({dueQuestionIds.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('exam')}
-              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-            >
-              <Timer size={14} /> 模拟考试
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
-              style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-            >
-              <FileUp size={14} /> 导入 PDF
-            </button>
+          <div className="flex flex-col items-start gap-2 lg:items-end">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => launchSession({ target: 'practice', order: 'unattempted', autoStart: true })}
+                className="db-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs"
+              >
+                <PenLine size={14} /> 开始刷题
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  launchSession({
+                    target: 'practice',
+                    order: 'unattempted',
+                    autoStart: true,
+                    fastMode: true,
+                    label: '极速快刷',
+                  })
+                }
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+              >
+                <Zap size={14} /> 快刷模式
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('review')}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <BrainCircuit size={14} /> 今日复习 ({dueQuestionIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('exam')}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <Timer size={14} /> 模拟考试
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs"
+                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
+              >
+                <FileUp size={14} /> 导入 PDF
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={replayBootSplash}
+                className="flex items-center gap-1 rounded-[2px] px-2 py-1 font-mono-code text-[10px] font-semibold tracking-wider transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Play size={11} /> 重放启动动画
+              </button>
+              <button
+                type="button"
+                onClick={() => setThemeConsoleOpen(true)}
+                className="flex items-center gap-1 rounded-[2px] px-2 py-1 font-mono-code text-[10px] font-semibold tracking-wider transition-colors hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--accent)' }}
+              >
+                <SlidersHorizontal size={11} /> 主题控制台
+              </button>
+            </div>
           </div>
         </div>
       </div>

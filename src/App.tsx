@@ -9,6 +9,9 @@ import { ShortcutsModal } from './components/common/ShortcutsModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { GeminiModal } from './components/common/GeminiModal';
 import { SyncModal } from './components/common/SyncModal';
+import { RhineBackdrop } from './components/theme/RhineBackdrop';
+import { RhineBootSplash } from './components/theme/RhineBootSplash';
+import { RhineThemeConsole } from './components/theme/RhineThemeConsole';
 import { DashboardPage } from './pages/DashboardPage';
 import { BankPage } from './pages/BankPage';
 import { PracticePage } from './pages/PracticePage';
@@ -20,7 +23,17 @@ import { FavoritesPage } from './pages/FavoritesPage';
 import { HistoryPage } from './pages/HistoryPage';
 
 export const App: React.FC = () => {
-  const { ready, activeView, toasts, dismissToast } = useApp();
+  const {
+    ready,
+    activeView,
+    toasts,
+    dismissToast,
+    settings,
+    questions,
+    records,
+    bootSplashOpen,
+    dismissBootSplash,
+  } = useApp();
 
   if (!ready) {
     return (
@@ -37,31 +50,35 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="flex min-h-screen flex-col" style={{ background: 'transparent' }}>
-      <TopNav />
+    <div className="relative flex min-h-screen flex-col" style={{ background: 'transparent' }}>
+      <RhineBackdrop />
 
-      <main className="mx-auto w-full max-w-[1480px] flex-1 px-3 py-5 sm:px-5">
-        {activeView === 'dashboard' && <DashboardPage />}
-        {activeView === 'bank' && <BankPage />}
-        {activeView === 'practice' && <PracticePage />}
-        {activeView === 'exam' && <ExamPage />}
-        {activeView === 'review' && <ReviewPage />}
-        {activeView === 'recite' && <RecitePage />}
-        {activeView === 'wrong' && <WrongBookPage />}
-        {activeView === 'favorites' && <FavoritesPage />}
-        {activeView === 'history' && <HistoryPage />}
-      </main>
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <TopNav />
 
-      <footer
-        className="border-t px-4 py-3 text-center"
-        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
-      >
-        <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
-          RHINE LAB RESEARCH TERMINAL · DRILLBENCH ENGINE · LOCAL INDEXEDDB
-        </div>
-      </footer>
+        <main className="mx-auto w-full max-w-[1480px] flex-1 px-3 py-5 sm:px-5">
+          {activeView === 'dashboard' && <DashboardPage />}
+          {activeView === 'bank' && <BankPage />}
+          {activeView === 'practice' && <PracticePage />}
+          {activeView === 'exam' && <ExamPage />}
+          {activeView === 'review' && <ReviewPage />}
+          {activeView === 'recite' && <RecitePage />}
+          {activeView === 'wrong' && <WrongBookPage />}
+          {activeView === 'favorites' && <FavoritesPage />}
+          {activeView === 'history' && <HistoryPage />}
+        </main>
 
-      {/* Global Modals */}
+        <footer
+          className="border-t px-4 py-3 text-center"
+          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+        >
+          <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
+            RHINE LAB RESEARCH TERMINAL // {settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB
+          </div>
+        </footer>
+      </div>
+
+      {/* Global Modals & Theme Console */}
       <ImportModal />
       <QuestionEditorModal />
       <QuickSearchModal />
@@ -69,6 +86,20 @@ export const App: React.FC = () => {
       <SettingsModal />
       <GeminiModal />
       <SyncModal />
+      <RhineThemeConsole />
+
+      {/* Rhine OS Boot Splash Overlay */}
+      <RhineBootSplash
+        open={bootSplashOpen}
+        onComplete={dismissBootSplash}
+        theme={settings.theme}
+        operatorName={settings.operatorName}
+        operatorId={settings.operatorId}
+        welcomeSubtitle={settings.welcomeSubtitle}
+        questionCount={questions.length}
+        recordCount={records.length}
+        soundEnabled={settings.bootSoundEnabled}
+      />
 
       {/* Toast Stack */}
       {toasts.length > 0 && (
