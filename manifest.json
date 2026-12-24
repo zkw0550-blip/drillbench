@@ -1,11 +1,11 @@
 {
-  "name": "DrillBench · 极客刷题工作台",
+  "name": "DrillBench · 莱茵生命研习终端",
   "short_name": "DrillBench",
-  "description": "支持 PDF/Excel/CSV/JSON/Markdown 导入、快刷模式、间隔重复复习与模拟考试的极客刷题工作台",
+  "description": "莱茵生命科研终端风格，支持 PDF/Excel/CSV/JSON/Markdown 导入、快刷模式、间隔重复复习与模拟考试",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0f1115",
-  "theme_color": "#0f1115",
+  "background_color": "#efece4",
+  "theme_color": "#1a1e24",
   "icons": [
     {
       "src": "./icon.svg",
