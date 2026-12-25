@@ -336,8 +336,8 @@ export const TopNav: React.FC = () => {
               background: themeConsoleOpen ? 'var(--accent-soft)' : 'transparent',
               color: themeConsoleOpen ? 'var(--accent)' : 'var(--text-secondary)',
             }}
-            title="莱茵主题与启动动画控制台"
-            aria-label="莱茵主题与启动动画控制台"
+            title="莱茵主题控制台"
+            aria-label="莱茵主题控制台"
           >
             <SlidersHorizontal size={15} />
           </button>

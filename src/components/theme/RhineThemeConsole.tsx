@@ -1,10 +1,8 @@
 import React, { useEffect } from 'react';
-import { Moon, Play, RotateCcw, Sun, Volume2, VolumeX, X } from 'lucide-react';
-import type { BootSplashMode, BootSplashStyle, RhineBgPattern } from '../../types';
+import { Moon, RotateCcw, Sun, X } from 'lucide-react';
+import type { RhineBgPattern } from '../../types';
 import { useSettings, useUI } from '../../store/AppContext';
 import {
-  BOOT_SPLASH_MODES,
-  BOOT_SPLASH_STYLES,
   CYBER_INTENSITY_MODES,
   resetAppearancePatch,
   RHINE_ACCENT_PRESETS,
@@ -13,7 +11,7 @@ import {
 
 export const RhineThemeConsole: React.FC = () => {
   const { settings, updateSettings } = useSettings();
-  const { themeConsoleOpen, setThemeConsoleOpen, replayBootSplash, notify } = useUI();
+  const { themeConsoleOpen, setThemeConsoleOpen, notify } = useUI();
 
   useEffect(() => {
     if (!themeConsoleOpen) return;
@@ -237,45 +235,11 @@ export const RhineThemeConsole: React.FC = () => {
             </div>
           </section>
 
-          {/* STARTUP SPLASH Section */}
+          {/* OPERATOR PROFILE Section */}
           <section className="space-y-3 border-t pt-3.5" style={{ borderColor: 'var(--border-subtle)' }}>
             <div className="rhine-micro flex items-center gap-2" style={{ color: 'var(--accent)' }}>
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--accent)' }} />
-              STARTUP SPLASH // 启动动画
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                启动动画风格
-              </label>
-              <select
-                value={settings.bootSplashStyle}
-                onChange={(e) => updateSettings({ bootSplashStyle: e.target.value as BootSplashStyle })}
-                className="db-input w-full px-2.5 py-1.5 text-xs"
-              >
-                {BOOT_SPLASH_STYLES.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label} · {s.description}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                启动动画播放策略
-              </label>
-              <select
-                value={settings.bootSplashMode}
-                onChange={(e) => updateSettings({ bootSplashMode: e.target.value as BootSplashMode })}
-                className="db-input w-full px-2.5 py-1.5 text-xs"
-              >
-                {BOOT_SPLASH_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label} · {m.description}
-                  </option>
-                ))}
-              </select>
+              OPERATOR PROFILE // 终端标识
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -317,22 +281,6 @@ export const RhineThemeConsole: React.FC = () => {
                 className="db-input font-mono-code w-full px-2 py-1 text-xs"
               />
             </div>
-
-            <label
-              className="flex cursor-pointer items-center justify-between gap-2 rounded-[2px] border px-2.5 py-2"
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-            >
-              <span className="flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-                {settings.bootSoundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                启动合成音效（轻柔脉冲）
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.bootSoundEnabled}
-                onChange={(e) => updateSettings({ bootSoundEnabled: e.target.checked })}
-                className="h-3.5 w-3.5 accent-[var(--accent)]"
-              />
-            </label>
           </section>
 
           {/* Footer Buttons */}
@@ -343,23 +291,13 @@ export const RhineThemeConsole: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setThemeConsoleOpen(false);
-                replayBootSplash();
-              }}
-              className="db-btn-primary flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs"
-            >
-              <Play size={13} /> 预览启动动画
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 updateSettings(resetAppearancePatch());
                 notify('已重置为莱茵生命默认外观', 'info');
               }}
-              className="db-btn-ghost flex items-center gap-1 px-2.5 py-2 text-xs"
-              title="仅重置外观与启动动画配置，不影响题库与历史"
+              className="db-btn-ghost flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs"
+              title="仅重置外观配置，不影响题库与历史"
             >
-              <RotateCcw size={13} /> 重置默认
+              <RotateCcw size={13} /> 重置默认外观
             </button>
           </div>
         </div>

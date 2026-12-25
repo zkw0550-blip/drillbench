@@ -49,7 +49,6 @@ import {
   loadActiveReviewSessionAsync,
   resetProgressAnswerHistory,
 } from '../lib/sessionPersistence';
-import { markBootSplashPlayed, shouldPlayBootSplash } from '../lib/rhineTheme';
 import { evaluateAnswer } from '../lib/scoring';
 import { applySRSRating, createInitialSRS, getDueQuestionIds } from '../lib/srs';
 import { buildSampleQuestions } from '../lib/sampleData';
@@ -126,9 +125,6 @@ export interface UIContextValue {
   setSettingsOpen: (open: boolean) => void;
   themeConsoleOpen: boolean;
   setThemeConsoleOpen: (open: boolean) => void;
-  bootSplashOpen: boolean;
-  replayBootSplash: () => void;
-  dismissBootSplash: () => void;
   editingQuestion: Question | null;
   editorOpen: boolean;
   openNewQuestionEditor: () => void;
@@ -260,8 +256,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [themeConsoleOpen, setThemeConsoleOpen] = useState(false);
-  const [bootSplashOpen, setBootSplashOpen] = useState(false);
-  const bootCheckedRef = useRef(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [geminiContext, setGeminiContext] = useState<GeminiQuestionContext | null>(null);
@@ -328,24 +322,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.dataset.cyber = settings.cyberPracticeMode ? 'on' : 'off';
     document.documentElement.dataset.cyberIntensity = settings.cyberIntensity;
   }, [settings.theme, settings.accentColor, settings.cyberPracticeMode, settings.cyberIntensity]);
-
-  // Auto-trigger Rhine OS boot splash once ready
-  useEffect(() => {
-    if (!ready || bootCheckedRef.current) return;
-    bootCheckedRef.current = true;
-    if (shouldPlayBootSplash(settingsRef.current.bootSplashMode)) {
-      markBootSplashPlayed();
-      setBootSplashOpen(true);
-    }
-  }, [ready]);
-
-  const replayBootSplash = useCallback(() => {
-    setBootSplashOpen(true);
-  }, []);
-
-  const dismissBootSplash = useCallback(() => {
-    setBootSplashOpen(false);
-  }, []);
 
   // Initial load from IndexedDB v2 + auto-seed demo questions on very first visit
   useEffect(() => {
@@ -1303,9 +1279,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSettingsOpen,
       themeConsoleOpen,
       setThemeConsoleOpen,
-      bootSplashOpen,
-      replayBootSplash,
-      dismissBootSplash,
       editingQuestion,
       editorOpen,
       openNewQuestionEditor,
@@ -1332,9 +1305,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       shortcutsOpen,
       settingsOpen,
       themeConsoleOpen,
-      bootSplashOpen,
-      replayBootSplash,
-      dismissBootSplash,
       editingQuestion,
       editorOpen,
       openNewQuestionEditor,

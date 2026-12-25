@@ -3,7 +3,6 @@ import { AlertCircle, CheckCircle2, CloudDownload, Download, Info, X } from 'luc
 import { useBank, useProgress, useSettings, useUI } from './store/AppContext';
 import { TopNav } from './components/layout/TopNav';
 import { RhineBackdrop } from './components/theme/RhineBackdrop';
-import { RhineBootSplash } from './components/theme/RhineBootSplash';
 import { CyberOverdriveOverlay } from './components/practice/CyberOverdriveOverlay';
 import { DashboardPage } from './pages/DashboardPage';
 import { formatDateTime } from './lib/utils';
@@ -272,9 +271,8 @@ const StatusBanners: React.FC = () => {
 
 export const App: React.FC = () => {
   const { settings } = useSettings();
-  const { ready, questions } = useBank();
-  const { records } = useProgress();
-  const { activeView, bootSplashOpen, dismissBootSplash } = useUI();
+  const { ready } = useBank();
+  const { activeView } = useUI();
 
   if (!ready) {
     return (
@@ -343,20 +341,6 @@ export const App: React.FC = () => {
       </div>
 
       <ModalHost />
-
-      <RhineBootSplash
-        open={bootSplashOpen}
-        onComplete={dismissBootSplash}
-        theme={settings.theme}
-        cyberMode={cyberActive}
-        styleVariant={settings.bootSplashStyle}
-        operatorName={settings.operatorName}
-        operatorId={settings.operatorId}
-        welcomeSubtitle={settings.welcomeSubtitle}
-        questionCount={questions.length}
-        recordCount={records.length}
-        soundEnabled={settings.bootSoundEnabled}
-      />
 
       <ToastStack />
     </div>

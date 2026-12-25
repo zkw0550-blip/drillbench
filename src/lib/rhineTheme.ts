@@ -84,7 +84,7 @@ export const DEFAULT_RHINE_APPEARANCE = {
   cyberPracticeMode: true,
   cyberSoundEnabled: true,
   cyberIntensity: 'max' as CyberIntensity,
-  bootSplashMode: 'session' as BootSplashMode,
+  bootSplashMode: 'off' as BootSplashMode,
   bootSplashStyle: 'mobius' as BootSplashStyle,
   bootSoundEnabled: false,
   operatorName: 'RESEARCHER',

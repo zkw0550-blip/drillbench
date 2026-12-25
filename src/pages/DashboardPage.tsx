@@ -101,7 +101,6 @@ export const DashboardPage: React.FC = () => {
     setActiveView,
     setImportOpen,
     setThemeConsoleOpen,
-    replayBootSplash,
     launchSession,
     importOpen,
     searchOpen,
@@ -724,24 +723,16 @@ export const DashboardPage: React.FC = () => {
               </div>
 
               <div
-                className="grid shrink-0 grid-cols-2 gap-1.5 border-t p-2"
+                className="shrink-0 border-t p-2"
                 style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
               >
                 <button
                   type="button"
                   onClick={() => setThemeConsoleOpen(true)}
-                  className="flex items-center justify-center gap-1 rounded-[1px] py-1.5 text-[11px] font-semibold hover:opacity-90"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-[1px] py-1.5 text-[11px] font-semibold hover:opacity-90"
                   style={{ background: 'var(--ink-invert-bg)', color: 'var(--ink-invert-fg)' }}
                 >
                   <SlidersHorizontal size={11} /> 主题控制台
-                </button>
-                <button
-                  type="button"
-                  onClick={replayBootSplash}
-                  className="flex items-center justify-center gap-1 rounded-[1px] border py-1.5 text-[11px] font-semibold hover:bg-[var(--accent-soft)]"
-                  style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                >
-                  <Play size={11} /> 重放动画
                 </button>
               </div>
             </aside>
