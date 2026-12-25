@@ -729,7 +729,7 @@ export const DashboardPage: React.FC = () => {
             <section className="relative flex min-h-[340px] flex-1 flex-col lg:min-h-0">
               <div className="pointer-events-none flex items-center justify-between px-4 pt-2.5 text-[10px]">
                 <span className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                  03 / MOBIUS · 240 — LIVE SCULPTURE
+                  03 / MOBIUS · 240 — SECTOR MAP
                 </span>
                 <span className="font-mono-code" style={{ color: 'var(--text-secondary)' }}>
                   {activeSector ? `${activeSector.code} · ${activeSector.title}` : 'STANDBY'}

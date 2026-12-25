@@ -5,7 +5,9 @@ import {
   buildMatrixBreakdown,
   buildRecentArchiveMatrix,
   buildThirtyDayBars,
+  computeMobiusArcIntensity,
   formatStudyHours,
+  MOBIUS_SECTOR_ANGLES,
 } from '../src/lib/rhineArchive';
 
 function makeQuestion(id: string, overrides: Partial<Question> = {}): Question {
@@ -218,6 +220,22 @@ describe('rhineArchive', () => {
       const none = buildMatrixBreakdown(questions, {}, 'wrong');
       expect(none.total).toBe(0);
       expect(none.slices).toEqual([]);
+    });
+  });
+
+  describe('computeMobiusArcIntensity', () => {
+    it('peaks at 1.0 on each sector center, returns 0 out of range, and wraps around 2π', () => {
+      MOBIUS_SECTOR_ANGLES.forEach((angle, idx) => {
+        expect(computeMobiusArcIntensity(angle, idx)).toBeCloseTo(1, 5);
+      });
+      expect(computeMobiusArcIntensity(MOBIUS_SECTOR_ANGLES[0], -1)).toBe(0);
+      expect(computeMobiusArcIntensity(MOBIUS_SECTOR_ANGLES[0], 6)).toBe(0);
+      // Opposite wing should have zero intensity
+      expect(computeMobiusArcIntensity(MOBIUS_SECTOR_ANGLES[3], 0)).toBe(0);
+      expect(computeMobiusArcIntensity(MOBIUS_SECTOR_ANGLES[5], 1)).toBe(0);
+      // Wrap-around across 0 / 2π
+      expect(computeMobiusArcIntensity(Math.PI * 2 + MOBIUS_SECTOR_ANGLES[5], 5)).toBeCloseTo(1, 5);
+      expect(computeMobiusArcIntensity(-Math.PI * 2 + MOBIUS_SECTOR_ANGLES[0], 0)).toBeCloseTo(1, 5);
     });
   });
 });

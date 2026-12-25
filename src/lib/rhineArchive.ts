@@ -458,3 +458,27 @@ export function buildMatrixBreakdown(
 
   return { mode, total: pool.length, mastered, wrongTotal, slices };
 }
+
+// Parametric angles on the figure-eight Möbius curve matching CALLOUT_SLOTS[0..5]
+// (left-top, left-mid, left-bottom, right-top, right-mid, right-bottom)
+export const MOBIUS_SECTOR_ANGLES = [
+  1.75 * Math.PI, // SEC.01: Left-Top
+  1.5 * Math.PI, // SEC.02: Left-Mid
+  1.25 * Math.PI, // SEC.03: Left-Bottom
+  0.75 * Math.PI, // SEC.04: Right-Top
+  0.5 * Math.PI, // SEC.05: Right-Mid
+  0.25 * Math.PI, // SEC.06: Right-Bottom
+] as const;
+
+export const MOBIUS_SECTOR_HALF_SPAN = 0.19 * Math.PI;
+
+export function computeMobiusArcIntensity(t: number, sectorIndex: number): number {
+  if (sectorIndex < 0 || sectorIndex >= MOBIUS_SECTOR_ANGLES.length) return 0;
+  const twoPi = Math.PI * 2;
+  const normT = ((t % twoPi) + twoPi) % twoPi;
+  const center = MOBIUS_SECTOR_ANGLES[sectorIndex];
+  const rawDiff = Math.abs(normT - center);
+  const dist = rawDiff > Math.PI ? twoPi - rawDiff : rawDiff;
+  if (dist >= MOBIUS_SECTOR_HALF_SPAN) return 0;
+  return 0.5 * (1 + Math.cos((dist / MOBIUS_SECTOR_HALF_SPAN) * Math.PI));
+}

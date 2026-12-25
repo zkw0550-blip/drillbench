@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Dna, Play } from 'lucide-react';
-import type { ArchiveSectorNode } from '../../lib/rhineArchive';
+import {
+  computeMobiusArcIntensity,
+  MOBIUS_SECTOR_ANGLES,
+  type ArchiveSectorNode,
+} from '../../lib/rhineArchive';
 
 interface Vec3 {
   x: number;
@@ -59,6 +63,10 @@ function rotatePoint(p: Vec3, rx: number, ry: number): Vec3 {
   return { x: x1, y: y2, z: z2 };
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 interface CalloutSlot {
   side: 'left' | 'right';
   nodeX: string;
@@ -91,11 +99,23 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const pointerRef = useRef({ x: 0, y: 0 });
   const holdTimerRef = useRef<number | null>(null);
   const holdFiredRef = useRef(false);
   const [holding, setHolding] = useState(false);
+  const [anchors, setAnchors] = useState<Array<{ xPct: number; yPct: number }>>([]);
+  const anchorPixelsRef = useRef<Array<{ sector: ArchiveSectorNode; x: number; y: number }>>([]);
+  const redrawRef = useRef<((reveal?: number) => void) | null>(null);
+
   const visibleSectors = useMemo(() => sectors.slice(0, 6), [sectors]);
+  const selectedIdx = useMemo(
+    () => (selectedId ? visibleSectors.findIndex((s) => s.id === selectedId) : -1),
+    [visibleSectors, selectedId],
+  );
+
+  const visibleSectorsRef = useRef(visibleSectors);
+  const selectedIdxRef = useRef(selectedIdx);
+  visibleSectorsRef.current = visibleSectors;
+  selectedIdxRef.current = selectedIdx;
 
   const cancelHold = () => {
     if (holdTimerRef.current !== null) {
@@ -127,6 +147,42 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+    const getProjector = (w: number, h: number, rotX: number, rotY: number) => {
+      const cx = w / 2;
+      const cy = h / 2;
+      const scaleBase =
+        Math.min(w / 3.9, h / 2.25) * (variant === 'splash' ? 0.96 : 0.88);
+      const fov = 5.4;
+      const project = (p: Vec3) => {
+        const r = rotatePoint(p, rotX, rotY);
+        const persp = fov / (fov + r.z + 1.2);
+        return {
+          x: cx + r.x * scaleBase * persp,
+          y: cy + r.y * scaleBase * persp,
+          z: r.z,
+          persp,
+        };
+      };
+      return { cx, cy, scaleBase, project };
+    };
+
+    const syncAnchors = () => {
+      if (variant !== 'dashboard') return;
+      const { project } = getProjector(width, height, 0.22, 0);
+      const nextAnchors = MOBIUS_SECTOR_ANGLES.map((angle) => {
+        const pt = project(curvePoint(angle));
+        return {
+          xPct: (pt.x / Math.max(1, width)) * 100,
+          yPct: (pt.y / Math.max(1, height)) * 100,
+        };
+      });
+      setAnchors(nextAnchors);
+      anchorPixelsRef.current = visibleSectorsRef.current.map((sector, idx) => {
+        const pt = project(curvePoint(MOBIUS_SECTOR_ANGLES[idx]));
+        return { sector, x: pt.x, y: pt.y };
+      });
+    };
+
     const resize = () => {
       const rect = container.getBoundingClientRect();
       width = Math.max(220, Math.round(rect.width));
@@ -137,16 +193,26 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      syncAnchors();
     };
 
-    const drawFrame = (timeMs: number) => {
+    const drawFrame = (timeMs: number, highlightReveal = 1) => {
       ctx.clearRect(0, 0, width, height);
 
       const tSec = timeMs * 0.001;
-      const cx = width / 2;
-      const cy = height / 2;
-      const scaleBase = Math.min(width / 3.9, height / 2.25) * (variant === 'splash' ? 0.96 : 0.88);
-      const fov = 5.4;
+      // Stationary geometry on dashboard; smooth rotation only on boot splash
+      const rotY = variant === 'splash' ? Math.sin(tSec * 0.28) * 0.22 : 0;
+      const rotX = variant === 'splash' ? 0.22 + Math.cos(tSec * 0.21) * 0.09 : 0.22;
+      const twistPhase = variant === 'splash' ? tSec * 0.52 : 0;
+
+      const { cx, cy, scaleBase, project } = getProjector(width, height, rotX, rotY);
+
+      if (variant === 'dashboard') {
+        anchorPixelsRef.current = visibleSectorsRef.current.map((sector, idx) => {
+          const pt = project(curvePoint(MOBIUS_SECTOR_ANGLES[idx]));
+          return { sector, x: pt.x, y: pt.y };
+        });
+      }
 
       // Subtle architectural backdrop reticle rings
       ctx.save();
@@ -168,34 +234,20 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      const rotY =
-        Math.sin(tSec * 0.28) * 0.22 + pointerRef.current.x * 0.16;
-      const rotX =
-        0.22 + Math.cos(tSec * 0.21) * 0.09 + pointerRef.current.y * 0.12;
-      const twistPhase = tSec * (variant === 'splash' ? 0.52 : 0.24);
-
-      const project = (p: Vec3) => {
-        const r = rotatePoint(p, rotX, rotY);
-        const persp = fov / (fov + r.z + 1.2);
-        return {
-          x: cx + r.x * scaleBase * persp,
-          y: cy + r.y * scaleBase * persp,
-          z: r.z,
-          persp,
-        };
-      };
-
       interface Slat {
         depth: number;
         corners: Array<{ x: number; y: number }>;
         shade: number;
         highlight: boolean;
         limeGlow: boolean;
+        arcIntensity: number;
       }
 
       const slats: Slat[] = [];
       const halfW = 0.17;
       const halfT = 0.068;
+      const activeSelectedIdx = variant === 'dashboard' ? selectedIdxRef.current : -1;
+      const hasSelection = activeSelectedIdx >= 0;
 
       for (let i = 0; i < slatCount; i += 1) {
         const t = (i / slatCount) * Math.PI * 2;
@@ -211,7 +263,6 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         const normal = normalize(cross(tangent, refUp));
         const binormal = normalize(cross(tangent, normal));
 
-        // Smooth architectural twist along the infinity loop
         const phi = t * 1.5 + twistPhase;
         const cosP = Math.cos(phi);
         const sinP = Math.sin(phi);
@@ -226,25 +277,32 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
           z: -normal.z * sinP + binormal.z * cosP,
         };
 
+        const arcIntensity =
+          variant === 'dashboard'
+            ? computeMobiusArcIntensity(t, activeSelectedIdx) * highlightReveal
+            : 0;
+        const slatW = halfW * (1 + arcIntensity * 0.22);
+        const slatT = halfT * (1 + arcIntensity * 0.28);
+
         const c0 = project({
-          x: p.x + u.x * halfW + v.x * halfT,
-          y: p.y + u.y * halfW + v.y * halfT,
-          z: p.z + u.z * halfW + v.z * halfT,
+          x: p.x + u.x * slatW + v.x * slatT,
+          y: p.y + u.y * slatW + v.y * slatT,
+          z: p.z + u.z * slatW + v.z * slatT,
         });
         const c1 = project({
-          x: p.x - u.x * halfW + v.x * halfT,
-          y: p.y - u.y * halfW + v.y * halfT,
-          z: p.z - u.z * halfW + v.z * halfT,
+          x: p.x - u.x * slatW + v.x * slatT,
+          y: p.y - u.y * slatW + v.y * slatT,
+          z: p.z - u.z * slatW + v.z * slatT,
         });
         const c2 = project({
-          x: p.x - u.x * halfW - v.x * halfT,
-          y: p.y - u.y * halfW - v.y * halfT,
-          z: p.z - u.z * halfW - v.z * halfT,
+          x: p.x - u.x * slatW - v.x * slatT,
+          y: p.y - u.y * slatW - v.y * slatT,
+          z: p.z - u.z * slatW - v.z * slatT,
         });
         const c3 = project({
-          x: p.x + u.x * halfW - v.x * halfT,
-          y: p.y + u.y * halfW - v.y * halfT,
-          z: p.z + u.z * halfW - v.z * halfT,
+          x: p.x + u.x * slatW - v.x * slatT,
+          y: p.y + u.y * slatW - v.y * slatT,
+          z: p.z + u.z * slatW - v.z * slatT,
         });
 
         const rotN = rotatePoint(tangent, rotX, rotY);
@@ -253,17 +311,19 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         const depthAO = Math.max(0.58, Math.min(1, 0.85 - depth * 0.22));
         const shade = Math.max(0, Math.min(1, (0.34 + lit * 0.66) * depthAO));
 
-        const highlightIdx = Math.floor((tSec * 22) % slatCount);
         const limeGlow = i % Math.max(1, Math.floor(slatCount / 6)) === 0;
+        const highlightIdx = Math.floor((tSec * 22) % slatCount);
         const highlight =
-          i === highlightIdx ||
-          (cyberMode && i === (highlightIdx + 1) % slatCount);
+          variant === 'splash' &&
+          (i === highlightIdx || (cyberMode && i === (highlightIdx + 1) % slatCount));
+
         slats.push({
           depth,
           corners: [c0, c1, c2, c3],
           shade,
           highlight,
           limeGlow,
+          arcIntensity,
         });
       }
 
@@ -277,6 +337,37 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         ctx.lineTo(c2.x, c2.y);
         ctx.lineTo(c3.x, c3.y);
         ctx.closePath();
+
+        if (s.arcIntensity > 0.04) {
+          const k = s.arcIntensity;
+          ctx.save();
+          if (cyberMode) {
+            // Smooth edge blend from electric cyan -> blazing cyber-yellow at core
+            const r = Math.round(lerp(0, 252, k));
+            const g = Math.round(lerp(220, 238, k));
+            const b = Math.round(lerp(255, 10, k));
+            const alpha = 0.48 + k * 0.48;
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+            ctx.strokeStyle = k > 0.55 ? '#ffffff' : '#fcee0a';
+            ctx.shadowColor = k > 0.35 ? '#fcee0a' : '#00f0ff';
+            ctx.shadowBlur = 14 * k;
+            ctx.lineWidth = 0.9 + k * 0.7;
+          } else {
+            const r = isDark ? 240 : 232;
+            const g = isDark ? 116 : 101;
+            const b = isDark ? 54 : 36;
+            const alpha = 0.34 + k * 0.58;
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+            ctx.strokeStyle = isDark ? '#ffd0b0' : '#b23d0d';
+            ctx.shadowColor = `rgb(${r}, ${g}, ${b})`;
+            ctx.shadowBlur = 10 * k;
+            ctx.lineWidth = 0.9 + k * 0.5;
+          }
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
 
         if (s.highlight) {
           if (cyberMode) {
@@ -294,28 +385,29 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
           ctx.fillStyle = isDark ? 'rgba(240, 116, 54, 0.68)' : 'rgba(232, 101, 36, 0.55)';
           ctx.strokeStyle = isDark ? 'rgba(240, 116, 54, 0.9)' : 'rgba(202, 78, 22, 0.85)';
         } else if (cyberMode) {
-          const r = 10 + Math.round(s.shade * 26);
-          const g = 18 + Math.round(s.shade * 44);
-          const b = 40 + Math.round(s.shade * 82);
+          const dim = hasSelection ? 0.68 : 1;
+          const r = Math.round((10 + s.shade * 26) * dim);
+          const g = Math.round((18 + s.shade * 44) * dim);
+          const b = Math.round((40 + s.shade * 82) * dim);
           ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-          ctx.strokeStyle = `rgba(0, 240, 255, ${(0.24 + s.shade * 0.45).toFixed(2)})`;
+          ctx.strokeStyle = `rgba(0, 240, 255, ${((0.24 + s.shade * 0.45) * (hasSelection ? 0.56 : 1)).toFixed(2)})`;
         } else if (isDark) {
-          const base = Math.round(32 + s.shade * 64);
+          const base = Math.round(32 + s.shade * (hasSelection ? 48 : 64));
           ctx.fillStyle = `rgb(${base + 4}, ${base + 6}, ${base + 8})`;
-          ctx.strokeStyle = `rgba(239, 235, 226, ${0.14 + s.shade * 0.16})`;
+          ctx.strokeStyle = `rgba(239, 235, 226, ${0.12 + s.shade * 0.14})`;
         } else {
-          const r = Math.round(186 + s.shade * 62);
-          const g = Math.round(183 + s.shade * 62);
-          const b = Math.round(176 + s.shade * 61);
+          const r = Math.round((hasSelection ? 196 : 186) + s.shade * (hasSelection ? 46 : 62));
+          const g = Math.round((hasSelection ? 193 : 183) + s.shade * (hasSelection ? 46 : 62));
+          const b = Math.round((hasSelection ? 188 : 176) + s.shade * (hasSelection ? 45 : 61));
           ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-          ctx.strokeStyle = `rgba(20, 22, 24, ${0.08 + (1 - s.shade) * 0.16})`;
+          ctx.strokeStyle = `rgba(20, 22, 24, ${0.07 + (1 - s.shade) * 0.14})`;
         }
         ctx.fill();
         ctx.lineWidth = cyberMode ? 0.95 : 0.85;
         ctx.stroke();
 
-        // Subtle bio-lime (or alternating neon green/magenta in cyber mode) edge glint near sector anchors
-        if (s.limeGlow && variant === 'dashboard') {
+        // Subtle node glint near sector anchors when unselected
+        if (s.limeGlow && variant === 'dashboard' && !hasSelection) {
           ctx.beginPath();
           ctx.moveTo(c0.x, c0.y);
           ctx.lineTo(c1.x, c1.y);
@@ -332,6 +424,29 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
           ctx.stroke();
         }
       }
+
+      // Glowing target beacon at exact center of the selected sector arc
+      if (variant === 'dashboard' && activeSelectedIdx >= 0) {
+        const beaconPt = project(curvePoint(MOBIUS_SECTOR_ANGLES[activeSelectedIdx]));
+        const beaconColor = cyberMode ? '#fcee0a' : isDark ? '#f07436' : '#e86524';
+        ctx.save();
+        ctx.shadowColor = beaconColor;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(beaconPt.x, beaconPt.y, 13 * highlightReveal + 2, 0, Math.PI * 2);
+        ctx.strokeStyle = beaconColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(beaconPt.x, beaconPt.y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.restore();
+      }
+    };
+
+    redrawRef.current = (reveal = 1) => {
+      drawFrame(0, reveal);
     };
 
     const tick = (now: number) => {
@@ -339,14 +454,18 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         rafId = null;
         return;
       }
-      drawFrame(now);
+      drawFrame(now, 1);
       rafId = window.requestAnimationFrame(tick);
     };
 
     const startLoop = () => {
       if (disposed || hidden) return;
+      if (variant === 'dashboard') {
+        drawFrame(0, 1);
+        return;
+      }
       if (reducedMotion) {
-        drawFrame(2400);
+        drawFrame(2400, 1);
         return;
       }
       if (rafId === null) {
@@ -364,39 +483,22 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
       }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      pointerRef.current = {
-        x: ((e.clientX - rect.left) / rect.width - 0.5) * 2,
-        y: ((e.clientY - rect.top) / rect.height - 0.5) * 2,
-      };
-    };
-
-    const onPointerLeave = () => {
-      pointerRef.current = { x: 0, y: 0 };
-    };
-
     resize();
     const ro = new ResizeObserver(() => {
       resize();
-      if (reducedMotion) drawFrame(2400);
+      if (variant === 'dashboard' || reducedMotion) {
+        drawFrame(variant === 'dashboard' ? 0 : 2400, 1);
+      }
     });
     ro.observe(container);
     document.addEventListener('visibilitychange', onVisibility);
-    if (variant === 'dashboard') {
-      container.addEventListener('pointermove', onPointerMove);
-      container.addEventListener('pointerleave', onPointerLeave);
-    }
-
     startLoop();
 
     return () => {
       disposed = true;
+      redrawRef.current = null;
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
-      container.removeEventListener('pointermove', onPointerMove);
-      container.removeEventListener('pointerleave', onPointerLeave);
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
@@ -404,12 +506,64 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
     };
   }, [variant, theme, cyberMode]);
 
+  // Smooth one-shot glow fade-in on dashboard when switching sectors (zero ring movement)
+  useEffect(() => {
+    if (variant !== 'dashboard') return;
+    const redraw = redrawRef.current;
+    if (!redraw) return;
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || selectedIdx < 0) {
+      redraw(1);
+      return;
+    }
+
+    let animId = 0;
+    const duration = 240;
+    const start = performance.now();
+
+    const step = (now: number) => {
+      const ratio = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - ratio, 3);
+      redraw(0.15 + eased * 0.85);
+      if (ratio < 1) {
+        animId = window.requestAnimationFrame(step);
+      }
+    };
+
+    animId = window.requestAnimationFrame(step);
+    return () => {
+      if (animId) window.cancelAnimationFrame(animId);
+    };
+  }, [variant, selectedIdx, visibleSectors]);
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (variant !== 'dashboard' || !onSelectSector) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    let best: { sector: ArchiveSectorNode; dist: number } | null = null;
+    for (const pt of anchorPixelsRef.current) {
+      const dist = Math.hypot(x - pt.x, y - pt.y);
+      if (dist <= 56 && (!best || dist < best.dist)) {
+        best = { sector: pt.sector, dist };
+      }
+    }
+    if (best) onSelectSector(best.sector);
+  };
+
   return (
     <div
       ref={containerRef}
       className={`relative h-full w-full overflow-hidden select-none ${className}`}
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas
+        ref={canvasRef}
+        onClick={handleCanvasClick}
+        className={`block h-full w-full ${variant === 'dashboard' ? 'cursor-pointer' : ''}`}
+      />
 
       {/* Dashboard radial SEC.01 - SEC.06 callout leader overlay */}
       {variant === 'dashboard' && (
@@ -423,14 +577,15 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
             {visibleSectors.map((sec, idx) => {
               const slot = CALLOUT_SLOTS[idx];
               if (!slot) return null;
+              const anchor = anchors[idx];
               const isSelected = sec.id === selectedId;
               const strokeColor = isSelected
                 ? 'var(--accent)'
                 : sec.completed
                   ? 'var(--rhine-lime)'
                   : 'var(--text-muted)';
-              const x1 = parseFloat(slot.nodeX);
-              const y1 = parseFloat(slot.nodeY);
+              const x1 = anchor ? anchor.xPct : parseFloat(slot.nodeX);
+              const y1 = anchor ? anchor.yPct : parseFloat(slot.nodeY);
               const x2 = parseFloat(slot.elbowX);
               const y2 = parseFloat(slot.labelY);
               const x3 = slot.side === 'left' ? 10 : 90;
@@ -440,8 +595,8 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
                     points={`${x1},${y1} ${x2},${y2} ${x3},${y2}`}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? 0.35 : 0.22}
-                    strokeOpacity={isSelected ? 0.9 : 0.55}
+                    strokeWidth={isSelected ? 0.42 : 0.22}
+                    strokeOpacity={isSelected ? 0.95 : 0.5}
                     vectorEffect="non-scaling-stroke"
                   />
                 </g>
@@ -449,10 +604,13 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
             })}
           </svg>
 
-          {/* Clickable radial anchor buttons */}
+          {/* Clickable radial anchor buttons locked to projected curve points */}
           {visibleSectors.map((sec, idx) => {
             const slot = CALLOUT_SLOTS[idx];
             if (!slot) return null;
+            const anchor = anchors[idx];
+            const nodeLeft = anchor ? `${anchor.xPct}%` : slot.nodeX;
+            const nodeTop = anchor ? `${anchor.yPct}%` : slot.nodeY;
             const isSelected = sec.id === selectedId;
             const accentColor = isSelected
               ? 'var(--accent)'
@@ -467,12 +625,12 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
                   onClick={() => onSelectSector?.(sec)}
                   className="absolute hidden h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 transition-transform hover:scale-125 sm:flex"
                   style={{
-                    left: slot.nodeX,
-                    top: slot.nodeY,
+                    left: nodeLeft,
+                    top: nodeTop,
                     borderColor: accentColor,
                     background: isSelected ? 'var(--accent-soft)' : 'var(--rhine-lime-soft)',
                     boxShadow: isSelected
-                      ? '0 0 10px var(--accent-glow)'
+                      ? '0 0 14px var(--accent)'
                       : sec.completed
                         ? '0 0 8px var(--rhine-lime-soft)'
                         : 'none',
@@ -490,13 +648,18 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectSector?.(sec)}
-                  className="absolute hidden -translate-y-1/2 items-center gap-1 rounded-[1px] px-1.5 py-0.5 font-mono-code text-[10px] font-semibold tracking-wider transition-colors hover:bg-[var(--bg-hover)] sm:flex"
+                  className={`absolute hidden -translate-y-1/2 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono-code text-[10px] font-semibold tracking-wider transition-colors hover:bg-[var(--bg-hover)] sm:flex ${
+                    cyberMode && isSelected ? 'cyber-glitch-text' : ''
+                  }`}
                   style={{
                     left: slot.side === 'left' ? slot.labelX : undefined,
                     right: slot.side === 'right' ? '4%' : undefined,
                     top: slot.labelY,
                     color: isSelected ? 'var(--accent)' : 'var(--text-secondary)',
+                    borderColor: isSelected ? 'var(--accent)' : 'transparent',
                     background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                    boxShadow:
+                      cyberMode && isSelected ? '0 0 12px rgba(252, 238, 10, 0.28)' : undefined,
                   }}
                 >
                   <span>{sec.code}</span>
@@ -585,7 +748,7 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
               className="font-mono-code text-[9px] tracking-[0.08em]"
               style={{ color: 'var(--text-muted)', opacity: 0.78 }}
             >
-              长按环心切换至知识矩阵 · 键盘 1/2/3 切幕
+              点击环上扇区高亮 · 长按环心切至 DNA · 1/2/3 切幕
             </span>
           </div>
         </>
