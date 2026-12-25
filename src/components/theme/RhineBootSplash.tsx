@@ -7,6 +7,7 @@ export interface RhineBootSplashProps {
   open: boolean;
   onComplete: () => void;
   theme: 'light' | 'dark';
+  cyberMode?: boolean;
   styleVariant?: BootSplashStyle;
   operatorName: string;
   operatorId: string;
@@ -32,6 +33,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
   open,
   onComplete,
   theme,
+  cyberMode = false,
   styleVariant = 'mobius',
   operatorName,
   operatorId,
@@ -167,7 +169,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
 
   if (!open) return null;
 
-  const isLight = theme === 'light';
+  const isLight = !cyberMode && theme === 'light';
   const paddedProgress = String(progress).padStart(3, '0');
   const displayOperator = operatorName.trim() || 'RESEARCHER';
   const displayId = operatorId.trim() || 'LAB-01';
@@ -217,7 +219,9 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
           {/* Top metadata header matching Rhine Terminal 2.0 */}
           <div className="relative z-10 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
-              <span className="rhine-badge-dark">RHINE LAB</span>
+              <span className="rhine-badge-dark">
+                {cyberMode ? 'NIGHT CITY // RHINE' : 'RHINE LAB'}
+              </span>
               <span className="rhine-micro" style={{ color: 'var(--text-muted)' }}>
                 PERSONAL TERMINAL / 01
               </span>
@@ -231,7 +235,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
           <div className="relative flex flex-1 items-center justify-center">
             {phase === 1 ? (
               <div className="h-[min(56vh,440px)] w-full max-w-[780px]">
-                <RhineMobiusStage variant="splash" theme={theme} />
+                <RhineMobiusStage variant="splash" theme={theme} cyberMode={cyberMode} />
               </div>
             ) : (
               <div className="rhine-anim-slide-up w-full max-w-md space-y-5 text-center">
@@ -239,7 +243,7 @@ export const RhineBootSplash: React.FC<RhineBootSplashProps> = ({
                   <div className="rhine-micro" style={{ color: 'var(--accent)' }}>
                     SESSION LINK ESTABLISHED
                   </div>
-                  <h2 className="mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl">
+                  <h2 className={`mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl ${cyberMode ? 'cyber-glitch-text' : ''}`}>
                     Study Archive<span className="rhine-dot-period">.</span>
                   </h2>
                   <p className="rhine-micro mt-1" style={{ color: 'var(--text-muted)' }}>

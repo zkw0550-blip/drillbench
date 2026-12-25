@@ -625,24 +625,26 @@ kbd {
 }
 
 /* ============================================================================
-   Cyberpunk Tactical Drill HUD (Scoped via [data-cyber="on"])
+   Cyberpunk Tactical Drill HUD (Full-site scoped via [data-cyber="on"])
    ============================================================================ */
+:root[data-cyber="on"],
+:root[data-theme][data-accent][data-cyber="on"],
 [data-cyber="on"] {
-  --bg-canvas: #050811;
-  --bg-surface: #0a101e;
-  --bg-elevated: #0f172a;
-  --bg-hover: #16223d;
-  --border: rgba(0, 240, 255, 0.24);
-  --border-subtle: rgba(0, 240, 255, 0.13);
+  --bg-canvas: #04060e;
+  --bg-surface: #080d1a;
+  --bg-elevated: #0e1629;
+  --bg-hover: #152340;
+  --border: rgba(0, 240, 255, 0.26);
+  --border-subtle: rgba(0, 240, 255, 0.14);
   --border-strong: #00f0ff;
   --text-primary: #ecf6ff;
-  --text-secondary: #8ea9c9;
-  --text-muted: #5d7899;
+  --text-secondary: #8fb0d4;
+  --text-muted: #5d7ea6;
   --accent: #fcee0a;
   --accent-hover: #fff44f;
   --accent-fg: #050811;
   --accent-soft: rgba(252, 238, 10, 0.14);
-  --accent-glow: rgba(0, 240, 255, 0.15);
+  --accent-glow: rgba(0, 240, 255, 0.16);
   --cyber-cyan: #00f0ff;
   --cyber-cyan-soft: rgba(0, 240, 255, 0.13);
   --cyber-magenta: #ff2a6d;
@@ -653,7 +655,11 @@ kbd {
   --rhine-teal: #00f0ff;
   --rhine-lime: #00ff9d;
   --rhine-lime-soft: rgba(0, 255, 157, 0.16);
-  --ink-invert-bg: #fcee0a;
+  --rhine-taupe: #ff2a6d;
+  --rhine-grid: rgba(0, 240, 255, 0.055);
+  --rhine-grid-strong: rgba(0, 240, 255, 0.14);
+  --contour-stroke: rgba(0, 240, 255, 0.14);
+  --ink-invert-bg: #00f0ff;
   --ink-invert-fg: #050811;
   --easy: #00e5c0;
   --easy-soft: rgba(0, 229, 192, 0.13);
@@ -665,9 +671,70 @@ kbd {
   --success-soft: rgba(0, 255, 157, 0.13);
   --info: #00f0ff;
   --info-soft: rgba(0, 240, 255, 0.13);
-  --code-bg: #070b15;
-  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.78), 0 0 28px rgba(0, 240, 255, 0.14);
+  --code-bg: #060a14;
+  --heat-0: #0c1426;
+  --heat-1: #0b3a4a;
+  --heat-2: #007a99;
+  --heat-3: #00c4db;
+  --heat-4: #fcee0a;
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.8), 0 0 32px rgba(0, 240, 255, 0.16);
   color-scheme: dark;
+}
+
+[data-cyber="on"] body,
+[data-cyber="on"] #root {
+  background-color: #04060e;
+  color: #ecf6ff;
+}
+
+[data-cyber="on"] ::-webkit-scrollbar-track {
+  background: #04060e;
+}
+[data-cyber="on"] ::-webkit-scrollbar-thumb {
+  background: rgba(0, 240, 255, 0.35);
+}
+[data-cyber="on"] ::-webkit-scrollbar-thumb:hover {
+  background: #00f0ff;
+}
+
+[data-cyber="on"] header {
+  background: rgba(6, 10, 22, 0.88) !important;
+  backdrop-filter: blur(12px);
+  border-color: rgba(0, 240, 255, 0.28) !important;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(0, 240, 255, 0.22);
+}
+
+[data-cyber="on"] footer {
+  background: rgba(6, 10, 22, 0.88) !important;
+  backdrop-filter: blur(12px);
+  border-color: rgba(0, 240, 255, 0.26) !important;
+}
+
+[data-cyber="on"] h1 {
+  text-shadow: 0 0 18px rgba(0, 240, 255, 0.28);
+}
+
+[data-cyber="on"] .rhine-badge-dark {
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.35);
+}
+
+[data-cyber="on"] .db-input {
+  background: rgba(8, 14, 28, 0.92);
+  border-color: rgba(0, 240, 255, 0.28);
+}
+
+[data-cyber="on"] table thead tr {
+  background: rgba(0, 240, 255, 0.06);
+}
+
+[data-cyber="on"] table tbody tr:hover {
+  background: rgba(0, 240, 255, 0.08);
+}
+
+.cyber-glass-panel {
+  background: rgba(7, 11, 22, 0.84) !important;
+  backdrop-filter: blur(10px);
+  border-color: rgba(0, 240, 255, 0.26) !important;
 }
 
 [data-cyber="on"] select option {

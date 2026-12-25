@@ -191,7 +191,7 @@ export const RhineThemeConsole: React.FC = () => {
                 />
               </label>
               <label className="flex cursor-pointer items-center justify-between gap-2">
-                <span style={{ color: 'var(--text-secondary)' }}>赛博朋克刷题 HUD（刷题 / 模考 / 复习 / 背题）</span>
+                <span style={{ color: 'var(--text-secondary)' }}>全站赛博朋克 OVERDRIVE 风格（所有页面统一）</span>
                 <input
                   type="checkbox"
                   checked={settings.cyberPracticeMode}

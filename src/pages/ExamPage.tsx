@@ -873,9 +873,9 @@ export const ExamPage: React.FC = () => {
                   }
                   className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90"
                   style={{
-                    borderColor: 'rgba(129, 140, 248, 0.45)',
-                    background: 'rgba(99, 102, 241, 0.12)',
-                    color: '#a5b4fc',
+                    borderColor: 'var(--info)',
+                    background: 'var(--info-soft)',
+                    color: 'var(--info)',
                   }}
                 >
                   <Sparkles size={12} /> 问 Gemini

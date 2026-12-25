@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   BrainCircuit,
+  Cpu,
   Database,
   FileUp,
   History,
@@ -40,6 +41,8 @@ export const TopNav: React.FC = () => {
     wrongCount,
     todayActivity,
     settings,
+    updateSettings,
+    notify,
     toggleTheme,
     setImportOpen,
     setSearchOpen,
@@ -125,7 +128,13 @@ export const TopNav: React.FC = () => {
           >
             <span
               className="flex h-7 w-7 items-center justify-center rounded-[2px]"
-              style={{ background: '#171a1f', border: '1px solid var(--border-strong)' }}
+              style={{
+                background: settings.cyberPracticeMode ? '#070d1c' : '#171a1f',
+                border: '1px solid var(--border-strong)',
+                boxShadow: settings.cyberPracticeMode
+                  ? '0 0 12px rgba(0, 240, 255, 0.35)'
+                  : undefined,
+              }}
             >
               <svg width="20" height="20" viewBox="0 0 128 128" fill="none" aria-hidden="true">
                 <circle cx="64" cy="64" r="46" stroke="#faf9f5" strokeWidth="4" strokeOpacity="0.34" />
@@ -140,13 +149,15 @@ export const TopNav: React.FC = () => {
             </span>
             <span className="flex flex-col items-start leading-none">
               <span className="flex items-center gap-1.5">
-                <span className="rhine-badge-dark px-1.5 py-[1px] text-[8px]">RHINE</span>
+                <span className="rhine-badge-dark px-1.5 py-[1px] text-[8px]">
+                  {settings.cyberPracticeMode ? 'CYBER' : 'RHINE'}
+                </span>
                 <span className="font-mono-code text-sm font-bold tracking-tight">
                   Drill<span className="rhine-dot-period">Bench</span>
                 </span>
               </span>
               <span className="rhine-micro mt-0.5 text-[8px]" style={{ color: 'var(--text-muted)' }}>
-                PERSONAL TERMINAL / 01
+                {settings.cyberPracticeMode ? 'NIGHT CITY // CYBER OS' : 'PERSONAL TERMINAL / 01'}
               </span>
             </span>
           </button>
@@ -298,6 +309,32 @@ export const TopNav: React.FC = () => {
             title="快捷键说明 (?)"
           >
             <Keyboard size={15} />
+          </button>
+
+          {/* Global 1-Click Cyber Mode Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              const next = !settings.cyberPracticeMode;
+              updateSettings({ cyberPracticeMode: next });
+              notify(
+                next ? '全站已切换至赛博朋克 OVERDRIVE 模式' : '全站已切换回莱茵实验室风格',
+                'info',
+              );
+            }}
+            className={cn(
+              'flex h-8 items-center gap-1 rounded-[3px] border px-2 font-mono-code text-[11px] font-semibold transition-colors hover:bg-[var(--bg-hover)]',
+              settings.cyberPracticeMode && 'cyber-hud-toggle-on',
+            )}
+            style={
+              !settings.cyberPracticeMode
+                ? { borderColor: 'var(--border)', color: 'var(--text-secondary)' }
+                : undefined
+            }
+            title="一键切换全站赛博朋克 OVERDRIVE / 莱茵实验室风格"
+          >
+            <Cpu size={13} />
+            <span className="hidden md:inline">CYBER</span>
           </button>
 
           {/* Rhine Theme & Boot Console */}

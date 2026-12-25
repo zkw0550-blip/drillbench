@@ -4,6 +4,7 @@ import type { ArchiveSectorNode } from '../../lib/rhineArchive';
 interface RhinePillarMatrixProps {
   sectors: ArchiveSectorNode[];
   selectedId: string | null;
+  cyberMode?: boolean;
   onSelectSector?: (sector: ArchiveSectorNode) => void;
   className?: string;
 }
@@ -19,6 +20,7 @@ interface HitRegion {
 export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
   sectors,
   selectedId,
+  cyberMode = false,
   onSelectSector,
   className = '',
 }) => {
@@ -60,7 +62,7 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
       const t = timeMs * 0.001;
       ctx.clearRect(0, 0, width, height);
 
-      // Matte obsidian ambient fade
+      // Matte obsidian or Cyberpunk neon ambient fade
       const bgGrad = ctx.createRadialGradient(
         width * 0.5,
         height * 0.54,
@@ -69,8 +71,13 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
         height * 0.54,
         Math.max(width, height) * 0.62,
       );
-      bgGrad.addColorStop(0, 'rgba(38, 43, 52, 0.35)');
-      bgGrad.addColorStop(1, 'rgba(13, 15, 18, 0)');
+      if (cyberMode) {
+        bgGrad.addColorStop(0, 'rgba(0, 240, 255, 0.16)');
+        bgGrad.addColorStop(1, 'rgba(4, 6, 14, 0)');
+      } else {
+        bgGrad.addColorStop(0, 'rgba(38, 43, 52, 0.35)');
+        bgGrad.addColorStop(1, 'rgba(13, 15, 18, 0)');
+      }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
@@ -111,7 +118,13 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
           ctx.lineTo(topX, topY + hh + barH);
           ctx.lineTo(topX - hw, topY + barH);
           ctx.closePath();
-          ctx.fillStyle = isPrimaryBar ? '#4e2715' : '#181c22';
+          ctx.fillStyle = cyberMode
+            ? isPrimaryBar
+              ? '#4a0f2c'
+              : '#0c1a36'
+            : isPrimaryBar
+              ? '#4e2715'
+              : '#181c22';
           ctx.fill();
 
           // Right shaded face
@@ -121,7 +134,13 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
           ctx.lineTo(topX, topY + hh + barH);
           ctx.lineTo(topX + hw, topY + barH);
           ctx.closePath();
-          ctx.fillStyle = isPrimaryBar ? '#2d180f' : '#101317';
+          ctx.fillStyle = cyberMode
+            ? isPrimaryBar
+              ? '#2a0819'
+              : '#071022'
+            : isPrimaryBar
+              ? '#2d180f'
+              : '#101317';
           ctx.fill();
 
           // Top face
@@ -133,19 +152,39 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
           ctx.closePath();
           if (isPrimaryBar) {
             const pulse = 0.78 + Math.sin(t * 2.6 + c) * 0.16;
-            ctx.fillStyle = `rgba(240, 116, 54, ${pulse.toFixed(2)})`;
-            ctx.strokeStyle = 'rgba(255, 178, 128, 0.75)';
+            if (cyberMode) {
+              ctx.save();
+              ctx.fillStyle = `rgba(252, 238, 10, ${pulse.toFixed(2)})`;
+              ctx.strokeStyle = '#ff2a6d';
+              ctx.shadowColor = '#fcee0a';
+              ctx.shadowBlur = 10;
+              ctx.fill();
+              ctx.lineWidth = 1;
+              ctx.stroke();
+              ctx.restore();
+            } else {
+              ctx.fillStyle = `rgba(240, 116, 54, ${pulse.toFixed(2)})`;
+              ctx.strokeStyle = 'rgba(255, 178, 128, 0.75)';
+              ctx.fill();
+              ctx.lineWidth = 0.75;
+              ctx.stroke();
+            }
           } else if (isSelectedCol) {
-            ctx.fillStyle = '#38302c';
-            ctx.strokeStyle = 'rgba(240, 116, 54, 0.35)';
+            ctx.fillStyle = cyberMode ? '#172c54' : '#38302c';
+            ctx.strokeStyle = cyberMode ? 'rgba(252, 238, 10, 0.55)' : 'rgba(240, 116, 54, 0.35)';
+            ctx.fill();
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
           } else {
-            const tone = Math.round(34 + Math.min(28, barH * 0.38));
-            ctx.fillStyle = `rgb(${tone}, ${tone + 4}, ${tone + 9})`;
-            ctx.strokeStyle = 'rgba(239, 235, 226, 0.08)';
+            const tone = Math.round(cyberMode ? 10 + Math.min(28, barH * 0.38) : 34 + Math.min(28, barH * 0.38));
+            ctx.fillStyle = cyberMode
+              ? `rgb(${12 + tone}, ${24 + tone}, ${Math.round(56 + tone * 1.4)})`
+              : `rgb(${tone}, ${tone + 4}, ${tone + 9})`;
+            ctx.strokeStyle = cyberMode ? 'rgba(0, 240, 255, 0.42)' : 'rgba(239, 235, 226, 0.08)';
+            ctx.fill();
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
           }
-          ctx.fill();
-          ctx.lineWidth = 0.75;
-          ctx.stroke();
 
           if (sector && r === Math.floor(rows / 2)) {
             hits.push({
@@ -163,7 +202,7 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
 
       // Subtle corner telemetry labels matching Time Analysis view
       ctx.font = '600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(159, 166, 176, 0.62)';
+      ctx.fillStyle = cyberMode ? 'rgba(0, 240, 255, 0.75)' : 'rgba(159, 166, 176, 0.62)';
       ctx.fillText('A / COL 01-03', 14, 22);
       ctx.textAlign = 'right';
       ctx.fillText('B / COL 04-06', width - 14, height - 14);
@@ -218,7 +257,7 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
         rafId = null;
       }
     };
-  }, [sectors, selectedId]);
+  }, [sectors, selectedId, cyberMode]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!onSelectSector) return;

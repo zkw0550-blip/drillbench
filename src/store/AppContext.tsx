@@ -283,11 +283,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Apply theme & accent attributes
+  // Apply theme, accent & full-site cyber attributes
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accentColor;
-  }, [settings.theme, settings.accentColor]);
+    document.documentElement.dataset.cyber = settings.cyberPracticeMode ? 'on' : 'off';
+  }, [settings.theme, settings.accentColor, settings.cyberPracticeMode]);
 
   // Auto-trigger Rhine OS boot splash once ready (respects session/always/off)
   useEffect(() => {

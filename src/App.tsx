@@ -50,12 +50,7 @@ export const App: React.FC = () => {
     );
   }
 
-  const isDrillView =
-    activeView === 'practice' ||
-    activeView === 'exam' ||
-    activeView === 'review' ||
-    activeView === 'recite';
-  const cyberActive = Boolean(settings.cyberPracticeMode && isDrillView);
+  const cyberActive = Boolean(settings.cyberPracticeMode);
 
   return (
     <div
@@ -97,7 +92,7 @@ export const App: React.FC = () => {
           >
             <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
               {cyberActive
-                ? `NETRUNNER DRILL TERMINAL // ${settings.operatorId || 'LAB-01'} · NEURAL SYNC ACTIVE · LOCAL INDEXEDDB`
+                ? `NETRUNNER TERMINAL // ${settings.operatorId || 'LAB-01'} · NIGHT CITY OVERDRIVE · LOCAL INDEXEDDB`
                 : `RHINE LAB RESEARCH TERMINAL // ${settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB`}
             </div>
           </footer>
@@ -119,6 +114,7 @@ export const App: React.FC = () => {
         open={bootSplashOpen}
         onComplete={dismissBootSplash}
         theme={settings.theme}
+        cyberMode={cyberActive}
         styleVariant={settings.bootSplashStyle}
         operatorName={settings.operatorName}
         operatorId={settings.operatorId}

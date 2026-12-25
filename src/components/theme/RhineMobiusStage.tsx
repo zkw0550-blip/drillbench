@@ -11,6 +11,7 @@ interface Vec3 {
 interface RhineMobiusStageProps {
   variant: 'splash' | 'dashboard';
   theme: 'light' | 'dark';
+  cyberMode?: boolean;
   sectors?: ArchiveSectorNode[];
   selectedId?: string | null;
   onSelectSector?: (sector: ArchiveSectorNode) => void;
@@ -79,6 +80,7 @@ const CALLOUT_SLOTS: CalloutSlot[] = [
 export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
   variant,
   theme,
+  cyberMode = false,
   sectors = [],
   selectedId = null,
   onSelectSector,
@@ -148,12 +150,19 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
 
       // Subtle architectural backdrop reticle rings
       ctx.save();
-      ctx.strokeStyle = isDark ? 'rgba(239, 235, 226, 0.06)' : 'rgba(20, 22, 24, 0.06)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = cyberMode
+        ? 'rgba(0, 240, 255, 0.22)'
+        : isDark
+          ? 'rgba(239, 235, 226, 0.06)'
+          : 'rgba(20, 22, 24, 0.06)';
+      ctx.lineWidth = cyberMode ? 1.2 : 1;
       ctx.beginPath();
       ctx.arc(cx, cy, scaleBase * 1.15, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([3, 7]);
+      if (cyberMode) {
+        ctx.strokeStyle = 'rgba(255, 42, 109, 0.22)';
+      }
       ctx.beginPath();
       ctx.arc(cx, cy, scaleBase * 1.48, 0, Math.PI * 2);
       ctx.stroke();
@@ -244,8 +253,11 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         const depthAO = Math.max(0.58, Math.min(1, 0.85 - depth * 0.22));
         const shade = Math.max(0, Math.min(1, (0.34 + lit * 0.66) * depthAO));
 
+        const highlightIdx = Math.floor((tSec * 22) % slatCount);
         const limeGlow = i % Math.max(1, Math.floor(slatCount / 6)) === 0;
-        const highlight = i === Math.floor((tSec * 22) % slatCount);
+        const highlight =
+          i === highlightIdx ||
+          (cyberMode && i === (highlightIdx + 1) % slatCount);
         slats.push({
           depth,
           corners: [c0, c1, c2, c3],
@@ -267,8 +279,26 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         ctx.closePath();
 
         if (s.highlight) {
+          if (cyberMode) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(252, 238, 10, 0.9)';
+            ctx.strokeStyle = '#fcee0a';
+            ctx.shadowColor = '#fcee0a';
+            ctx.shadowBlur = 12;
+            ctx.fill();
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.restore();
+            continue;
+          }
           ctx.fillStyle = isDark ? 'rgba(240, 116, 54, 0.68)' : 'rgba(232, 101, 36, 0.55)';
           ctx.strokeStyle = isDark ? 'rgba(240, 116, 54, 0.9)' : 'rgba(202, 78, 22, 0.85)';
+        } else if (cyberMode) {
+          const r = 10 + Math.round(s.shade * 26);
+          const g = 18 + Math.round(s.shade * 44);
+          const b = 40 + Math.round(s.shade * 82);
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+          ctx.strokeStyle = `rgba(0, 240, 255, ${(0.24 + s.shade * 0.45).toFixed(2)})`;
         } else if (isDark) {
           const base = Math.round(32 + s.shade * 64);
           ctx.fillStyle = `rgb(${base + 4}, ${base + 6}, ${base + 8})`;
@@ -281,16 +311,24 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
           ctx.strokeStyle = `rgba(20, 22, 24, ${0.08 + (1 - s.shade) * 0.16})`;
         }
         ctx.fill();
-        ctx.lineWidth = 0.85;
+        ctx.lineWidth = cyberMode ? 0.95 : 0.85;
         ctx.stroke();
 
-        // Subtle bio-lime edge glint near sector anchors
+        // Subtle bio-lime (or alternating neon green/magenta in cyber mode) edge glint near sector anchors
         if (s.limeGlow && variant === 'dashboard') {
           ctx.beginPath();
           ctx.moveTo(c0.x, c0.y);
           ctx.lineTo(c1.x, c1.y);
-          ctx.strokeStyle = isDark ? 'rgba(162, 207, 52, 0.46)' : 'rgba(136, 176, 40, 0.42)';
-          ctx.lineWidth = 1.6;
+          if (cyberMode) {
+            ctx.strokeStyle =
+              Math.floor(s.depth * 100) % 2 === 0
+                ? 'rgba(0, 255, 157, 0.78)'
+                : 'rgba(255, 42, 109, 0.68)';
+            ctx.lineWidth = 2;
+          } else {
+            ctx.strokeStyle = isDark ? 'rgba(162, 207, 52, 0.46)' : 'rgba(136, 176, 40, 0.42)';
+            ctx.lineWidth = 1.6;
+          }
           ctx.stroke();
         }
       }
@@ -364,7 +402,7 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         rafId = null;
       }
     };
-  }, [variant, theme]);
+  }, [variant, theme, cyberMode]);
 
   return (
     <div

@@ -247,7 +247,9 @@ export const DashboardPage: React.FC = () => {
   const coveredSharePct =
     allSectors.length > 0 ? Math.round((coveredSectorsCount / allSectors.length) * 100) : 0;
 
+  const isCyber = settings.cyberPracticeMode;
   const isAnalysis = act === 'analysis';
+  const darkAnalysis = isAnalysis && !isCyber;
   const weakTagsToShow = useMemo(
     () => summary.weakness.weakTags.slice(0, 8),
     [summary.weakness.weakTags],
@@ -298,16 +300,18 @@ export const DashboardPage: React.FC = () => {
     <div
       className="flex min-h-0 flex-1 flex-col transition-colors duration-300 lg:h-full lg:overflow-hidden"
       style={{
-        background: isAnalysis ? '#0d0f12' : 'transparent',
-        color: isAnalysis ? '#efebe2' : 'var(--text-primary)',
+        background: darkAnalysis ? '#0d0f12' : 'transparent',
+        color: darkAnalysis ? '#efebe2' : 'var(--text-primary)',
       }}
     >
       {/* COMPACT SHARED TOP TELEMETRY BAR (~68px) */}
       <header
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:px-5"
+        className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:px-5 ${
+          isCyber ? 'cyber-glass-panel' : ''
+        }`}
         style={{
-          borderColor: isAnalysis ? '#232830' : 'var(--border)',
-          background: isAnalysis ? '#0f1216' : 'var(--bg-surface)',
+          borderColor: darkAnalysis ? '#232830' : 'var(--border)',
+          background: darkAnalysis ? '#0f1216' : 'var(--bg-surface)',
         }}
       >
         {/* Left Brand & Act Title */}
@@ -316,20 +320,24 @@ export const DashboardPage: React.FC = () => {
             <span
               className="inline-flex items-center px-1.5 py-[1px] font-mono-code text-[9px] font-bold tracking-[0.1em] uppercase"
               style={{
-                background: isAnalysis ? '#efebe2' : 'var(--ink-invert-bg)',
-                color: isAnalysis ? '#141618' : 'var(--ink-invert-fg)',
+                background: darkAnalysis ? '#efebe2' : 'var(--ink-invert-bg)',
+                color: darkAnalysis ? '#141618' : 'var(--ink-invert-fg)',
               }}
             >
-              RHINE LAB
+              {isCyber ? 'NIGHT CITY' : 'RHINE LAB'}
             </span>
             <span
               className="rhine-micro text-[9px]"
-              style={{ color: isAnalysis ? '#7f8792' : 'var(--text-muted)' }}
+              style={{ color: darkAnalysis ? '#7f8792' : 'var(--text-muted)' }}
             >
-              PERSONAL TERMINAL / {actNum}
+              {isCyber ? `CYBER TERMINAL / ${actNum}` : `PERSONAL TERMINAL / ${actNum}`}
             </span>
           </div>
-          <h1 className="text-xl font-bold leading-none tracking-tight sm:text-2xl">
+          <h1
+            className={`text-xl font-bold leading-none tracking-tight sm:text-2xl ${
+              isCyber ? 'cyber-glitch-text' : ''
+            }`}
+          >
             {actTitle}
             <span className="rhine-dot-period">.</span>
           </h1>
@@ -344,7 +352,10 @@ export const DashboardPage: React.FC = () => {
                 {studyHours.unit}
               </span>
             </div>
-            <div className="hidden text-left font-mono-code text-[10px] leading-tight sm:block" style={{ color: '#8a929d' }}>
+            <div
+              className="hidden text-left font-mono-code text-[10px] leading-tight sm:block"
+              style={{ color: darkAnalysis ? '#8a929d' : 'var(--text-secondary)' }}
+            >
               <div>{studyHours.breakdown}</div>
               <div>
                 累计 {summary.totalAttempts} 次 · 连击 {summary.streak.current} 天
@@ -423,7 +434,7 @@ export const DashboardPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1.5">
           <div
             className="flex overflow-hidden rounded-[2px] border"
-            style={{ borderColor: isAnalysis ? '#2c323b' : 'var(--border)' }}
+            style={{ borderColor: darkAnalysis ? '#2c323b' : 'var(--border)' }}
           >
             {(
               [
@@ -443,19 +454,19 @@ export const DashboardPage: React.FC = () => {
                   }}
                   className="px-2.5 py-1.5 font-mono-code text-[10px] font-bold tracking-wider transition-colors"
                   style={{
-                    borderLeft: idx > 0 ? `1px solid ${isAnalysis ? '#2c323b' : 'var(--border)'}` : undefined,
+                    borderLeft: idx > 0 ? `1px solid ${darkAnalysis ? '#2c323b' : 'var(--border)'}` : undefined,
                     background: active
-                      ? isAnalysis
+                      ? darkAnalysis
                         ? '#efebe2'
                         : 'var(--ink-invert-bg)'
-                      : isAnalysis
+                      : darkAnalysis
                         ? '#14171b'
                         : 'var(--bg-surface)',
                     color: active
-                      ? isAnalysis
+                      ? darkAnalysis
                         ? '#141618'
                         : 'var(--ink-invert-fg)'
-                      : isAnalysis
+                      : darkAnalysis
                         ? '#8f97a3'
                         : 'var(--text-secondary)',
                   }}
@@ -488,7 +499,7 @@ export const DashboardPage: React.FC = () => {
             style={{
               borderColor: 'var(--accent)',
               color: 'var(--accent)',
-              background: isAnalysis ? 'rgba(240,116,54,0.12)' : 'transparent',
+              background: darkAnalysis ? 'rgba(240,116,54,0.12)' : 'transparent',
             }}
           >
             <Zap size={12} /> 快刷
@@ -498,8 +509,8 @@ export const DashboardPage: React.FC = () => {
             onClick={() => setActiveView('review')}
             className="hidden items-center gap-1 rounded-[2px] border px-2 py-1.5 text-[11px] sm:flex"
             style={{
-              borderColor: isAnalysis ? '#2c323b' : 'var(--border)',
-              color: isAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
+              borderColor: darkAnalysis ? '#2c323b' : 'var(--border)',
+              color: darkAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
             }}
             title="间隔重复复习"
           >
@@ -510,8 +521,8 @@ export const DashboardPage: React.FC = () => {
             onClick={() => setActiveView('exam')}
             className="hidden items-center gap-1 rounded-[2px] border px-2 py-1.5 text-[11px] xl:flex"
             style={{
-              borderColor: isAnalysis ? '#2c323b' : 'var(--border)',
-              color: isAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
+              borderColor: darkAnalysis ? '#2c323b' : 'var(--border)',
+              color: darkAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
             }}
             title="模拟考试"
           >
@@ -522,8 +533,8 @@ export const DashboardPage: React.FC = () => {
             onClick={() => setImportOpen(true)}
             className="hidden items-center gap-1 rounded-[2px] border px-2 py-1.5 text-[11px] xl:flex"
             style={{
-              borderColor: isAnalysis ? '#2c323b' : 'var(--border)',
-              color: isAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
+              borderColor: darkAnalysis ? '#2c323b' : 'var(--border)',
+              color: darkAnalysis ? '#c6ccd4' : 'var(--text-secondary)',
             }}
             title="导入题库"
           >
@@ -539,7 +550,9 @@ export const DashboardPage: React.FC = () => {
           <div className="grid flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-[268px_1fr_284px]">
             {/* Left Sidebar: Numbered Sector Cards */}
             <aside
-              className="flex min-h-0 flex-col border-b lg:border-r lg:border-b-0"
+              className={`flex min-h-0 flex-col border-b lg:border-r lg:border-b-0 ${
+                isCyber ? 'cyber-glass-panel' : ''
+              }`}
               style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
             >
               <div className="grid shrink-0 grid-cols-2 border-b" style={{ borderColor: 'var(--border)' }}>
@@ -616,7 +629,11 @@ export const DashboardPage: React.FC = () => {
                         <span
                           className="font-mono-code text-lg font-light leading-none"
                           style={{
-                            color: isSelected ? 'var(--rhine-lime)' : 'var(--text-muted)',
+                            color: isSelected
+                              ? isCyber
+                                ? '#050811'
+                                : 'var(--rhine-lime)'
+                              : 'var(--text-muted)',
                             fontVariantNumeric: 'tabular-nums',
                           }}
                         >
@@ -626,14 +643,22 @@ export const DashboardPage: React.FC = () => {
                           <div className="truncate text-xs font-semibold">{sec.title}</div>
                           <div
                             className="mt-0.5 flex items-center gap-1.5 font-mono-code text-[10px]"
-                            style={{ color: isSelected ? 'rgba(250,249,245,0.68)' : 'var(--text-muted)' }}
+                            style={{
+                              color: isSelected
+                                ? isCyber
+                                  ? 'rgba(5, 8, 17, 0.72)'
+                                  : 'rgba(250,249,245,0.68)'
+                                : 'var(--text-muted)',
+                            }}
                           >
                             <span>
                               {sec.attemptedQuestions}/{sec.totalQuestions}
                             </span>
                             {sec.accuracy >= 0 && <span>· {sec.accuracy}%</span>}
                             {sec.wrongBookCount > 0 && (
-                              <span style={{ color: 'var(--accent)' }}>· 错{sec.wrongBookCount}</span>
+                              <span style={{ color: isSelected && isCyber ? '#9e0037' : 'var(--accent)' }}>
+                                · 错{sec.wrongBookCount}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -645,9 +670,27 @@ export const DashboardPage: React.FC = () => {
                           }}
                           className="flex shrink-0 items-center gap-1 rounded-[1px] border px-2 py-1 text-[10px] font-semibold transition-opacity hover:opacity-90"
                           style={{
-                            borderColor: sec.completed ? 'var(--rhine-lime)' : isSelected ? 'rgba(250,249,245,0.35)' : 'var(--border)',
-                            background: sec.completed ? 'var(--rhine-lime)' : isSelected ? 'var(--accent)' : 'var(--bg-elevated)',
-                            color: sec.completed ? '#141618' : isSelected ? '#fff' : 'var(--text-primary)',
+                            borderColor: sec.completed
+                              ? 'var(--rhine-lime)'
+                              : isSelected
+                                ? isCyber
+                                  ? '#050811'
+                                  : 'rgba(250,249,245,0.35)'
+                                : 'var(--border)',
+                            background: sec.completed
+                              ? 'var(--rhine-lime)'
+                              : isSelected
+                                ? isCyber
+                                  ? '#050811'
+                                  : 'var(--accent)'
+                                : 'var(--bg-elevated)',
+                            color: sec.completed
+                              ? '#050811'
+                              : isSelected
+                                ? isCyber
+                                  ? '#fcee0a'
+                                  : '#fff'
+                                : 'var(--text-primary)',
                           }}
                         >
                           {sec.completed ? <Check size={10} /> : <Play size={9} />}
@@ -696,6 +739,7 @@ export const DashboardPage: React.FC = () => {
                 <RhineMobiusStage
                   variant="dashboard"
                   theme={settings.theme}
+                  cyberMode={isCyber}
                   sectors={sectors}
                   selectedId={activeSector?.id ?? null}
                   onSelectSector={(sec) => setSelectedSectorId(sec.id)}
@@ -711,7 +755,9 @@ export const DashboardPage: React.FC = () => {
 
             {/* Right Sidebar: 2×3 Dual-Ring Trackers + 5-Day Matrix */}
             <aside
-              className="flex min-h-0 flex-col gap-3 overflow-y-auto border-t p-3 lg:border-t-0 lg:border-l"
+              className={`flex min-h-0 flex-col gap-3 overflow-y-auto border-t p-3 lg:border-t-0 lg:border-l ${
+                isCyber ? 'cyber-glass-panel' : ''
+              }`}
               style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
             >
               <div className="rounded-[2px] border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
@@ -868,6 +914,7 @@ export const DashboardPage: React.FC = () => {
               <div className="relative flex-1 min-h-0">
                 <RhineDnaHelixStage
                   theme={settings.theme}
+                  cyberMode={isCyber}
                   nodes={matrix.slices}
                   selectedId={activeSlice?.id ?? null}
                   drawerOpen={drawerOpen}
@@ -890,7 +937,9 @@ export const DashboardPage: React.FC = () => {
 
             {/* Right Column: 96-Tick Radial Donut OR Slide-Over Entry Drawer */}
             <aside
-              className="relative flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l"
+              className={`relative flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l ${
+                isCyber ? 'cyber-glass-panel' : ''
+              }`}
               style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
             >
               {/* 4-Dimension Segmented Tabs */}
@@ -1184,8 +1233,8 @@ export const DashboardPage: React.FC = () => {
                       type="button"
                       disabled={!activeSlice}
                       onClick={handleLaunchFromDrawer}
-                      className="rounded-[1px] py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-                      style={{ background: 'var(--accent)' }}
+                      className="rounded-[1px] py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-40"
+                      style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                     >
                       确认开始刷题
                     </button>
@@ -1196,33 +1245,46 @@ export const DashboardPage: React.FC = () => {
           </div>
         )}
 
-        {/* ACT 03: TIME ANALYSIS (Matte Obsidian 3D Pillar Matrix + Tilted LIVE OPS Card) */}
+        {/* ACT 03: TIME ANALYSIS (Matte Obsidian OR Cyberpunk Neon 3D Pillar Matrix + Tilted LIVE OPS Card) */}
         {act === 'analysis' && (
           <div className="grid flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-[208px_1fr_316px]">
             {/* Left Flanking Coverage List */}
             <aside
-              className="flex min-h-0 flex-col gap-3 overflow-y-auto border-b p-4 lg:border-r lg:border-b-0"
-              style={{ borderColor: '#232830', background: '#0f1216' }}
+              className={`flex min-h-0 flex-col gap-3 overflow-y-auto border-b p-4 lg:border-r lg:border-b-0 ${
+                isCyber ? 'cyber-glass-panel' : ''
+              }`}
+              style={{
+                borderColor: isCyber ? 'rgba(0, 240, 255, 0.26)' : '#232830',
+                background: isCyber ? 'rgba(7, 11, 22, 0.86)' : '#0f1216',
+              }}
             >
               <div>
-                <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                   COVERED // 已覆盖扇区
                 </div>
                 <div className="mt-1 font-mono-code text-2xl font-light" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {coveredSectorsCount}
-                  <span className="ml-1 text-xs" style={{ color: '#707882' }}>
+                  <span className="ml-1 text-xs" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                     / {allSectors.length}
                   </span>
                 </div>
                 <div className="mt-2">
-                  <SegmentedDashBar pct={coveredSharePct} count={8} activeColor="#efebe2" trackColor="#232830" />
+                  <SegmentedDashBar
+                    pct={coveredSharePct}
+                    count={8}
+                    activeColor={isCyber ? '#00f0ff' : '#efebe2'}
+                    trackColor={isCyber ? 'rgba(0, 240, 255, 0.16)' : '#232830'}
+                  />
                 </div>
-                <div className="mt-1 font-mono-code text-[10px]" style={{ color: '#9fa6b0' }}>
+                <div className="mt-1 font-mono-code text-[10px]" style={{ color: isCyber ? 'var(--text-secondary)' : '#9fa6b0' }}>
                   占全部扇区 {coveredSharePct}%
                 </div>
               </div>
 
-              <div className="space-y-1 border-t pt-3" style={{ borderColor: '#232830' }}>
+              <div
+                className="space-y-1 border-t pt-3"
+                style={{ borderColor: isCyber ? 'rgba(0, 240, 255, 0.16)' : '#232830' }}
+              >
                 {allSectors.slice(0, 8).map((sec) => {
                   const isSel = activeSector?.id === sec.id;
                   return (
@@ -1230,10 +1292,12 @@ export const DashboardPage: React.FC = () => {
                       key={`dark-l-${sec.id}`}
                       type="button"
                       onClick={() => setSelectedSectorId(sec.id)}
-                      className="flex w-full items-center justify-between gap-2 rounded-[1px] px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-[#191e24]"
+                      className={`flex w-full items-center justify-between gap-2 rounded-[1px] px-2 py-1.5 text-left text-[11px] transition-colors ${
+                        isCyber ? 'hover:bg-[rgba(0,240,255,0.1)]' : 'hover:bg-[#191e24]'
+                      }`}
                       style={{
-                        color: isSel ? '#f07436' : '#c6ccd4',
-                        background: isSel ? 'rgba(240,116,54,0.1)' : 'transparent',
+                        color: isSel ? (isCyber ? 'var(--accent)' : '#f07436') : isCyber ? 'var(--text-primary)' : '#c6ccd4',
+                        background: isSel ? (isCyber ? 'var(--accent-soft)' : 'rgba(240,116,54,0.1)') : 'transparent',
                       }}
                     >
                       <span className="truncate">{sec.title}</span>
@@ -1244,44 +1308,46 @@ export const DashboardPage: React.FC = () => {
               </div>
             </aside>
 
-            {/* Center 3D Isometric Dark Metal Pillar Matrix + Tilted LIVE OPS Card */}
+            {/* Center 3D Isometric Pillar Matrix + Tilted LIVE OPS Card */}
             <section className="relative flex min-h-[340px] flex-1 flex-col lg:min-h-0">
               <div className="relative flex-1 min-h-0">
                 <RhinePillarMatrix
                   sectors={sectors}
                   selectedId={activeSector?.id ?? null}
+                  cyberMode={isCyber}
                   onSelectSector={(sec) => setSelectedSectorId(sec.id)}
                 />
 
-                {/* Tilted Floating LIVE OPS Card matching step_14_shot_5.png */}
+                {/* Tilted Floating LIVE OPS Card */}
                 <div
                   className="pointer-events-none absolute bottom-5 left-5 hidden w-[252px] rounded-[2px] border p-3.5 shadow-2xl sm:block"
                   style={{
-                    borderColor: 'var(--accent)',
-                    background: 'rgba(15, 18, 22, 0.9)',
+                    borderColor: isCyber ? '#00f0ff' : 'var(--accent)',
+                    background: isCyber ? 'rgba(6, 12, 26, 0.9)' : 'rgba(15, 18, 22, 0.9)',
+                    boxShadow: isCyber ? '0 0 24px rgba(0, 240, 255, 0.22)' : undefined,
                     backdropFilter: 'blur(6px)',
                     transform: 'rotate(-2deg)',
                   }}
                 >
                   <div className="flex items-start justify-between">
-                    <span className="rhine-micro text-[9px]" style={{ color: '#efebe2' }}>
+                    <span className="rhine-micro text-[9px]" style={{ color: isCyber ? '#00f0ff' : '#efebe2' }}>
                       TIME ANALYSIS
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <span className="rhine-micro text-[8px]" style={{ color: '#9fa6b0' }}>
+                      <span className="rhine-micro text-[8px]" style={{ color: isCyber ? 'var(--text-secondary)' : '#9fa6b0' }}>
                         LIVE OPS
                       </span>
                       <span className="h-3 w-3" style={{ background: 'var(--accent)' }} />
                     </div>
                   </div>
-                  <div className="mt-2 truncate text-xs font-semibold" style={{ color: '#efebe2' }}>
+                  <div className="mt-2 truncate text-xs font-semibold" style={{ color: isCyber ? 'var(--text-primary)' : '#efebe2' }}>
                     {activeSector?.title ?? '全部题库'}
                   </div>
                   <div className="mt-1.5 flex items-baseline justify-between font-mono-code">
-                    <span className="text-xl font-bold" style={{ color: '#efebe2' }}>
+                    <span className="text-xl font-bold" style={{ color: isCyber ? 'var(--text-primary)' : '#efebe2' }}>
                       {activeSector ? `${activeSector.coveragePct}%` : `${summary.coveragePct}%`}
                     </span>
-                    <span className="text-[11px]" style={{ color: '#9fa6b0' }}>
+                    <span className="text-[11px]" style={{ color: isCyber ? 'var(--text-secondary)' : '#9fa6b0' }}>
                       #{String(activeSectorRank.rank).padStart(2, '0')} / {String(activeSectorRank.total).padStart(2, '0')}
                     </span>
                   </div>
@@ -1294,7 +1360,15 @@ export const DashboardPage: React.FC = () => {
                           className="flex-1"
                           style={{
                             height: `${h}%`,
-                            background: i >= 5 ? 'var(--accent)' : b.attempts > 0 ? '#efebe2' : '#242932',
+                            background: i >= 5
+                              ? 'var(--accent)'
+                              : b.attempts > 0
+                                ? isCyber
+                                  ? '#00f0ff'
+                                  : '#efebe2'
+                                : isCyber
+                                  ? 'rgba(0, 240, 255, 0.16)'
+                                  : '#242932',
                           }}
                         />
                       );
@@ -1304,15 +1378,23 @@ export const DashboardPage: React.FC = () => {
               </div>
             </section>
 
-            {/* Right Dark Telemetry Inspector Drawer */}
+            {/* Right Telemetry Inspector Drawer */}
             <aside
-              className="flex min-h-0 flex-col justify-between gap-4 overflow-y-auto border-t p-4 lg:border-t-0 lg:border-l"
-              style={{ borderColor: '#2a2f37', background: '#14171b' }}
+              className={`flex min-h-0 flex-col justify-between gap-4 overflow-y-auto border-t p-4 lg:border-t-0 lg:border-l ${
+                isCyber ? 'cyber-glass-panel' : ''
+              }`}
+              style={{
+                borderColor: isCyber ? 'rgba(0, 240, 255, 0.26)' : '#2a2f37',
+                background: isCyber ? 'rgba(7, 11, 22, 0.88)' : '#14171b',
+              }}
             >
               <div className="space-y-3.5">
-                <div className="flex items-start justify-between gap-2 border-b pb-2.5" style={{ borderColor: '#242932' }}>
+                <div
+                  className="flex items-start justify-between gap-2 border-b pb-2.5"
+                  style={{ borderColor: isCyber ? 'rgba(0, 240, 255, 0.18)' : '#242932' }}
+                >
                   <div>
-                    <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                       TITLE // 档案标题
                     </div>
                     <div className="mt-1 text-sm font-semibold">
@@ -1324,7 +1406,7 @@ export const DashboardPage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 font-mono-code text-xs">
                   <div>
-                    <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                       COVERAGE // 覆盖率
                     </div>
                     <div className="mt-1 text-lg font-bold">
@@ -1332,7 +1414,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
                   <div>
-                    <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                       SECTOR_RANK // 排名
                     </div>
                     <div className="mt-1 text-lg font-bold">
@@ -1340,7 +1422,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
                   <div>
-                    <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                       ACCURACY // 正确率
                     </div>
                     <div className="mt-1 text-sm font-bold" style={{ color: 'var(--rhine-lime)' }}>
@@ -1348,7 +1430,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
                   <div>
-                    <div className="rhine-micro text-[9px]" style={{ color: '#707882' }}>
+                    <div className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                       WRONG // 错题数
                     </div>
                     <div className="mt-1 text-sm font-bold" style={{ color: 'var(--accent)' }}>
@@ -1358,9 +1440,12 @@ export const DashboardPage: React.FC = () => {
                 </div>
 
                 {/* Clickable 30-day mini histogram */}
-                <div className="space-y-1.5 border-t pt-3" style={{ borderColor: '#242932' }}>
+                <div
+                  className="space-y-1.5 border-t pt-3"
+                  style={{ borderColor: isCyber ? 'rgba(0, 240, 255, 0.18)' : '#242932' }}
+                >
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="rhine-micro text-[9px]" style={{ color: '#9fa6b0' }}>
+                    <span className="rhine-micro text-[9px]" style={{ color: isCyber ? 'var(--text-secondary)' : '#9fa6b0' }}>
                       近 30 日
                     </span>
                     <span className="font-mono-code" style={{ color: 'var(--accent)' }}>
@@ -1381,14 +1466,22 @@ export const DashboardPage: React.FC = () => {
                           className="flex-1 transition-all"
                           style={{
                             height: `${hPct}%`,
-                            background: isSel ? 'var(--accent)' : bar.attempts > 0 ? '#efebe2' : '#242932',
+                            background: isSel
+                              ? 'var(--accent)'
+                              : bar.attempts > 0
+                                ? isCyber
+                                  ? '#00f0ff'
+                                  : '#efebe2'
+                                : isCyber
+                                  ? 'rgba(0, 240, 255, 0.16)'
+                                  : '#242932',
                           }}
                           title={`${bar.date}：${bar.attempts} 题 · ${bar.minutes} 分钟`}
                         />
                       );
                     })}
                   </div>
-                  <div className="flex justify-between font-mono-code text-[9px]" style={{ color: '#707882' }}>
+                  <div className="flex justify-between font-mono-code text-[9px]" style={{ color: isCyber ? 'var(--text-muted)' : '#707882' }}>
                     <span>30D AGO</span>
                     <span>TODAY</span>
                   </div>
@@ -1399,8 +1492,13 @@ export const DashboardPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAct('archive')}
-                  className="rounded-[1px] border py-2 font-mono-code text-[11px] font-semibold transition-colors hover:bg-[#1f242c]"
-                  style={{ borderColor: '#353c47', color: '#efebe2' }}
+                  className={`rounded-[1px] border py-2 font-mono-code text-[11px] font-semibold transition-colors ${
+                    isCyber ? 'hover:bg-[rgba(0,240,255,0.1)]' : 'hover:bg-[#1f242c]'
+                  }`}
+                  style={{
+                    borderColor: isCyber ? 'rgba(0, 240, 255, 0.36)' : '#353c47',
+                    color: isCyber ? 'var(--text-primary)' : '#efebe2',
+                  }}
                 >
                   返回 / ARCHIVE
                 </button>
@@ -1411,7 +1509,10 @@ export const DashboardPage: React.FC = () => {
                     else launchSession({ target: 'practice', order: 'unattempted', autoStart: true });
                   }}
                   className="rounded-[1px] py-2 font-mono-code text-[11px] font-bold transition-opacity hover:opacity-90"
-                  style={{ background: '#efebe2', color: '#141618' }}
+                  style={{
+                    background: isCyber ? 'var(--accent)' : '#efebe2',
+                    color: '#050811',
+                  }}
                 >
                   刷题 / DRILL
                 </button>
@@ -1423,23 +1524,25 @@ export const DashboardPage: React.FC = () => {
 
       {/* PINNED SINGLE-LINE BOTTOM TERMINAL LOG BAR */}
       <footer
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-[11px] sm:px-5"
+        className={`flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-[11px] sm:px-5 ${
+          isCyber ? 'cyber-glass-panel' : ''
+        }`}
         style={{
-          borderColor: isAnalysis ? '#232830' : 'var(--border)',
-          background: isAnalysis ? '#0f1216' : 'var(--bg-surface)',
+          borderColor: darkAnalysis ? '#232830' : 'var(--border)',
+          background: darkAnalysis ? '#0f1216' : 'var(--bg-surface)',
         }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
             className="shrink-0 px-1.5 py-[1px] font-mono-code text-[9px] font-bold uppercase"
             style={{
-              background: isAnalysis ? '#efebe2' : 'var(--ink-invert-bg)',
-              color: isAnalysis ? '#141618' : 'var(--ink-invert-fg)',
+              background: darkAnalysis ? '#efebe2' : 'var(--ink-invert-bg)',
+              color: darkAnalysis ? '#141618' : 'var(--ink-invert-fg)',
             }}
           >
             ALL
           </span>
-          <span className="truncate font-mono-code text-[10px]" style={{ color: isAnalysis ? '#8f97a3' : 'var(--text-secondary)' }}>
+          <span className="truncate font-mono-code text-[10px]" style={{ color: darkAnalysis ? '#8f97a3' : 'var(--text-secondary)' }}>
             {records.length === 0
               ? '[STANDBY] 历史记录 // 每次刷题自动保存，除非手动删除。'
               : `[${formatDateTime(records[0].finishedAt).slice(5)}] ${records[0].mode.toUpperCase()} · ${records[0].title} — 对 ${records[0].correctCount}/${records[0].answeredCount}`}
@@ -1451,7 +1554,7 @@ export const DashboardPage: React.FC = () => {
             type="button"
             onClick={() => setStatsOpen(true)}
             className="font-semibold transition-colors hover:text-[var(--accent)]"
-            style={{ color: isAnalysis ? '#efebe2' : 'var(--text-primary)' }}
+            style={{ color: darkAnalysis ? '#efebe2' : 'var(--text-primary)' }}
           >
             展开详细统计 +
           </button>
@@ -1459,12 +1562,12 @@ export const DashboardPage: React.FC = () => {
             type="button"
             onClick={() => setActiveView('history')}
             className="font-semibold transition-colors hover:text-[var(--accent)]"
-            style={{ color: isAnalysis ? '#c6ccd4' : 'var(--text-secondary)' }}
+            style={{ color: darkAnalysis ? '#c6ccd4' : 'var(--text-secondary)' }}
           >
             全部历史 +
           </button>
-          <span className="hidden text-[9px] md:inline" style={{ color: isAnalysis ? '#5f6670' : 'var(--text-muted)' }}>
-            已保存 · POWERED BY RHINE LAB
+          <span className="hidden text-[9px] md:inline" style={{ color: darkAnalysis ? '#5f6670' : 'var(--text-muted)' }}>
+            {isCyber ? '已保存 · NIGHT CITY OVERDRIVE' : '已保存 · POWERED BY RHINE LAB'}
           </span>
         </div>
       </footer>

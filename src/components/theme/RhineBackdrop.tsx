@@ -17,15 +17,9 @@ const HORIZON_RAYS = Array.from({ length: 15 }, (_, i) => {
 const HORIZON_LATITUDES = [42, 46, 51, 57, 65, 74, 85, 98];
 
 export const RhineBackdrop: React.FC = () => {
-  const { settings, activeView } = useApp();
+  const { settings } = useApp();
   const { bgPattern, showWatermark, showAmbientGlow } = settings;
-  const cyberActive = Boolean(
-    settings.cyberPracticeMode &&
-      (activeView === 'practice' ||
-        activeView === 'exam' ||
-        activeView === 'review' ||
-        activeView === 'recite'),
-  );
+  const cyberActive = Boolean(settings.cyberPracticeMode);
 
   if (cyberActive) {
     return (

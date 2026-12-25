@@ -9,6 +9,7 @@ interface Vec3 {
 
 interface RhineDnaHelixStageProps {
   theme: 'light' | 'dark';
+  cyberMode?: boolean;
   nodes: MatrixSlice[];
   selectedId: string | null;
   onSelectNode: (node: MatrixSlice) => void;
@@ -49,6 +50,7 @@ function rotatePoint(p: Vec3, rx: number, ry: number, rz: number): Vec3 {
 
 export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
   theme,
+  cyberMode = false,
   nodes,
   selectedId,
   onSelectNode,
@@ -137,7 +139,11 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
 
       // Subtle technical drafting line behind helix
       ctx.save();
-      ctx.strokeStyle = isDark ? 'rgba(239, 235, 226, 0.06)' : 'rgba(20, 22, 24, 0.06)';
+      ctx.strokeStyle = cyberMode
+        ? 'rgba(0, 240, 255, 0.22)'
+        : isDark
+          ? 'rgba(239, 235, 226, 0.06)'
+          : 'rgba(20, 22, 24, 0.06)';
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 6]);
       const a0 = project({ x: -span * 0.56, y: 0, z: 0 });
@@ -215,12 +221,16 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
             ctx.lineTo(p2.x, p2.y);
             ctx.lineWidth = (isSelectedSeg ? 2.6 : 1.4) * ((p1.persp + p2.persp) * 0.5);
             ctx.strokeStyle = isSelectedSeg
-              ? isDark
-                ? 'rgba(240, 116, 54, 0.85)'
-                : 'rgba(232, 101, 36, 0.8)'
-              : isDark
-                ? 'rgba(239, 235, 226, 0.16)'
-                : 'rgba(20, 22, 24, 0.16)';
+              ? cyberMode
+                ? 'rgba(252, 238, 10, 0.92)'
+                : isDark
+                  ? 'rgba(240, 116, 54, 0.85)'
+                  : 'rgba(232, 101, 36, 0.8)'
+              : cyberMode
+                ? 'rgba(0, 240, 255, 0.28)'
+                : isDark
+                  ? 'rgba(239, 235, 226, 0.16)'
+                  : 'rgba(20, 22, 24, 0.16)';
             ctx.stroke();
           },
         });
@@ -239,10 +249,26 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
               ctx.rotate(rz + Math.cos(angle + strandPhase) * 0.16);
               if (isSelectedSeg) {
                 const alpha = 0.68 + depthNorm * 0.3;
-                ctx.fillStyle = isDark
-                  ? `rgba(240, 116, 54, ${alpha.toFixed(2)})`
-                  : `rgba(232, 101, 36, ${alpha.toFixed(2)})`;
-                ctx.strokeStyle = isDark ? '#ffd1b3' : '#b23d0d';
+                if (cyberMode) {
+                  ctx.fillStyle = `rgba(252, 238, 10, ${alpha.toFixed(2)})`;
+                  ctx.strokeStyle = '#ffffff';
+                  ctx.shadowColor = '#fcee0a';
+                  ctx.shadowBlur = 10;
+                } else {
+                  ctx.fillStyle = isDark
+                    ? `rgba(240, 116, 54, ${alpha.toFixed(2)})`
+                    : `rgba(232, 101, 36, ${alpha.toFixed(2)})`;
+                  ctx.strokeStyle = isDark ? '#ffd1b3' : '#b23d0d';
+                }
+              } else if (cyberMode) {
+                const alpha = (0.35 + depthNorm * 0.5).toFixed(2);
+                if (strandPhase === 0) {
+                  ctx.fillStyle = `rgba(0, ${170 + Math.round(depthNorm * 70)}, 255, ${alpha})`;
+                  ctx.strokeStyle = '#00f0ff';
+                } else {
+                  ctx.fillStyle = `rgba(255, ${32 + Math.round(depthNorm * 40)}, ${100 + Math.round(depthNorm * 50)}, ${alpha})`;
+                  ctx.strokeStyle = '#ff2a6d';
+                }
               } else if (isDark) {
                 const lum = Math.round(44 + depthNorm * 102);
                 ctx.fillStyle = `rgb(${lum + 2}, ${lum + 3}, ${lum + 6})`;
@@ -289,29 +315,41 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
         ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
         const shortLabel = anchorPoint.label.length > 10 ? `${anchorPoint.label.slice(0, 10)}…` : anchorPoint.label;
         const text = `${stamp} | ${shortLabel}`;
-        ctx.fillStyle = isDark ? 'rgba(239, 235, 226, 0.72)' : 'rgba(20, 22, 24, 0.68)';
+        ctx.fillStyle = cyberMode
+          ? 'rgba(0, 240, 255, 0.88)'
+          : isDark
+            ? 'rgba(239, 235, 226, 0.72)'
+            : 'rgba(20, 22, 24, 0.68)';
         ctx.textAlign = 'center';
         ctx.fillText(text, Math.min(width - 96, Math.max(96, anchorPoint.x)), tagY);
         ctx.restore();
 
         // Highlight halo ring on active DNA node
         ctx.save();
+        if (cyberMode) {
+          ctx.shadowColor = '#fcee0a';
+          ctx.shadowBlur = 8;
+        }
         ctx.beginPath();
         ctx.arc(anchorPoint.x, anchorPoint.y, 11, 0, Math.PI * 2);
-        ctx.strokeStyle = isDark ? '#f07436' : '#e86524';
+        ctx.strokeStyle = cyberMode ? '#fcee0a' : isDark ? '#f07436' : '#e86524';
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(anchorPoint.x, anchorPoint.y, 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = isDark ? '#f07436' : '#e86524';
+        ctx.fillStyle = cyberMode ? '#fcee0a' : isDark ? '#f07436' : '#e86524';
         ctx.fill();
 
-        // Dashed Rhine orange leader line connecting directly to right slide-over drawer
+        // Dashed leader line connecting directly to right slide-over drawer
         if (showLeader) {
           ctx.beginPath();
           ctx.setLineDash([5, 4]);
           ctx.lineWidth = 1.6;
-          ctx.strokeStyle = isDark ? 'rgba(240, 116, 54, 0.92)' : 'rgba(232, 101, 36, 0.88)';
+          ctx.strokeStyle = cyberMode
+            ? 'rgba(252, 238, 10, 0.92)'
+            : isDark
+              ? 'rgba(240, 116, 54, 0.92)'
+              : 'rgba(232, 101, 36, 0.88)';
           ctx.moveTo(anchorPoint.x + 11, anchorPoint.y);
           ctx.lineTo(width, Math.max(46, Math.min(height - 46, anchorPoint.y - 26)));
           ctx.stroke();
@@ -385,7 +423,7 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
         rafId = null;
       }
     };
-  }, [theme]);
+  }, [theme, cyberMode]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
