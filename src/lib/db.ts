@@ -10,7 +10,8 @@ import type {
 import { DEFAULT_RHINE_APPEARANCE, normalizeThemeSettings } from './rhineTheme';
 
 const DB_NAME = 'drillbench_db';
-const DB_VERSION = 2;
+const AUX_DB_NAME = 'drillbench_aux_db';
+const AUX_DB_VERSION = 1;
 
 const STORES = {
   questions: 'questions',
@@ -48,28 +49,55 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let auxDbPromise: Promise<IDBDatabase> | null = null;
 
-function attachVersionChange(db: IDBDatabase): void {
+function attachVersionChange(db: IDBDatabase, reset: () => void): void {
   db.onversionchange = () => {
     db.close();
-    dbPromise = null;
+    reset();
   };
 }
 
 export function resetDBConnectionForTests(): void {
   dbPromise = null;
+  auxDbPromise = null;
 }
 
-function openExistingDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+function ensureCoreStores(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(STORES.questions)) {
+    db.createObjectStore(STORES.questions, { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains(STORES.progress)) {
+    db.createObjectStore(STORES.progress, { keyPath: 'questionId' });
+  }
+  if (!db.objectStoreNames.contains(STORES.records)) {
+    db.createObjectStore(STORES.records, { keyPath: 'id' });
+  }
+  if (!db.objectStoreNames.contains(STORES.dailyLogs)) {
+    db.createObjectStore(STORES.dailyLogs, { keyPath: 'date' });
+  }
+}
+
+/**
+ * Opens drillbench_db WITHOUT a version number so it never enqueues a blocking
+ * versionchange request against older open tabs (and opens v1 or already-upgraded v2 cleanly).
+ * On brand-new browsers, onupgradeneeded fires at v1 and creates the 4 core stores.
+ */
+function openDB(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(new Error('IndexedDB fallback open timed out'));
-    }, 3000);
+      dbPromise = null;
+      reject(new Error('IndexedDB core open timed out'));
+    }, 5000);
 
     const req = indexedDB.open(DB_NAME);
+    req.onupgradeneeded = () => {
+      ensureCoreStores(req.result);
+    };
     req.onsuccess = () => {
       if (settled) {
         req.result.close();
@@ -77,55 +105,40 @@ function openExistingDB(): Promise<IDBDatabase> {
       }
       settled = true;
       clearTimeout(timer);
-      attachVersionChange(req.result);
+      attachVersionChange(req.result, () => {
+        dbPromise = null;
+      });
       resolve(req.result);
     };
     req.onerror = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      reject(req.error ?? new Error('Failed to open existing IndexedDB'));
+      dbPromise = null;
+      reject(req.error ?? new Error('Failed to open drillbench_db'));
     };
   });
+  return dbPromise;
 }
 
-function openDB(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
+/**
+ * Opens a separate auxiliary DB (drillbench_aux_db v1) for attemptEvents and session drafts.
+ * Isolating these stores permanently avoids versionchange deadlocks on drillbench_db.
+ */
+function openAuxDB(): Promise<IDBDatabase> {
+  if (auxDbPromise) return auxDbPromise;
+  auxDbPromise = new Promise((resolve, reject) => {
     let settled = false;
-    const fallbackToExisting = () => {
+    const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      openExistingDB().then(resolve, (err) => {
-        dbPromise = null;
-        reject(err);
-      });
-    };
+      auxDbPromise = null;
+      reject(new Error('IndexedDB aux open timed out'));
+    }, 3000);
 
-    const timer = setTimeout(() => {
-      // Another older tab may still hold a v1 connection without onversionchange
-      fallbackToExisting();
-    }, 1500);
-
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onblocked = () => {
-      fallbackToExisting();
-    };
+    const req = indexedDB.open(AUX_DB_NAME, AUX_DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORES.questions)) {
-        db.createObjectStore(STORES.questions, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(STORES.progress)) {
-        db.createObjectStore(STORES.progress, { keyPath: 'questionId' });
-      }
-      if (!db.objectStoreNames.contains(STORES.records)) {
-        db.createObjectStore(STORES.records, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(STORES.dailyLogs)) {
-        db.createObjectStore(STORES.dailyLogs, { keyPath: 'date' });
-      }
       if (!db.objectStoreNames.contains(STORES.attemptEvents)) {
         db.createObjectStore(STORES.attemptEvents, { keyPath: 'id' });
       }
@@ -140,18 +153,20 @@ function openDB(): Promise<IDBDatabase> {
       }
       settled = true;
       clearTimeout(timer);
-      attachVersionChange(req.result);
+      attachVersionChange(req.result, () => {
+        auxDbPromise = null;
+      });
       resolve(req.result);
     };
     req.onerror = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      dbPromise = null;
-      reject(req.error);
+      auxDbPromise = null;
+      reject(req.error ?? new Error('Failed to open drillbench_aux_db'));
     };
   });
-  return dbPromise;
+  return auxDbPromise;
 }
 
 function getAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
@@ -192,16 +207,36 @@ export interface LoadedDatabaseState {
 
 export async function loadAllData(): Promise<LoadedDatabaseState> {
   const db = await openDB();
-  const [questions, progress, records, dailyLogs, attemptEvents] = await Promise.all([
+  const [questions, progress, records, dailyLogs, legacyEvents] = await Promise.all([
     getAll<Question>(db, STORES.questions),
     getAll<QuestionProgress>(db, STORES.progress),
     getAll<SessionRecord>(db, STORES.records),
     getAll<DailyActivity>(db, STORES.dailyLogs),
     getAll<AttemptEvent>(db, STORES.attemptEvents),
   ]);
+
+  let auxEvents: AttemptEvent[] = [];
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const auxDb = await openAuxDB();
+      auxEvents = await getAll<AttemptEvent>(auxDb, STORES.attemptEvents);
+    } catch {
+      auxEvents = [];
+    }
+  }
+
+  // Merge and deduplicate legacy v2 events (if any) with aux DB events
+  const eventMap = new Map<string, AttemptEvent>();
+  for (const ev of legacyEvents) {
+    if (ev?.id) eventMap.set(ev.id, ev);
+  }
+  for (const ev of auxEvents) {
+    if (ev?.id && !eventMap.has(ev.id)) eventMap.set(ev.id, ev);
+  }
+  const attemptEvents = Array.from(eventMap.values()).sort((a, b) => a.at - b.at);
+
   questions.sort((a, b) => a.createdAt - b.createdAt);
   records.sort((a, b) => b.finishedAt - a.finishedAt);
-  attemptEvents.sort((a, b) => a.at - b.at);
   return { questions, progress, records, dailyLogs, attemptEvents };
 }
 
@@ -284,27 +319,44 @@ export async function putDailyLog(log: DailyActivity): Promise<void> {
 }
 
 export async function putAttemptEvent(ev: AttemptEvent): Promise<void> {
-  const db = await openDB();
-  if (!db.objectStoreNames.contains(STORES.attemptEvents)) return;
-  await runWrite(db, STORES.attemptEvents, (store) => {
-    store.put(ev);
-  });
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const auxDb = await openAuxDB();
+    if (!auxDb.objectStoreNames.contains(STORES.attemptEvents)) return;
+    await runWrite(auxDb, STORES.attemptEvents, (store) => {
+      store.put(ev);
+    });
+  } catch {
+    // ignore aux DB write failure so core answering never breaks
+  }
 }
 
 export async function clearAttemptEvents(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const auxDb = await openAuxDB();
+    if (auxDb.objectStoreNames.contains(STORES.attemptEvents)) {
+      await runWrite(auxDb, STORES.attemptEvents, (store) => {
+        store.clear();
+      });
+    }
+  } catch {
+    // ignore aux clear error
+  }
   const db = await openDB();
-  if (!db.objectStoreNames.contains(STORES.attemptEvents)) return;
-  await runWrite(db, STORES.attemptEvents, (store) => {
-    store.clear();
-  });
+  if (db.objectStoreNames.contains(STORES.attemptEvents)) {
+    await runWrite(db, STORES.attemptEvents, (store) => {
+      store.clear();
+    });
+  }
 }
 
 export async function getDraft<T>(key: string): Promise<T | null> {
   if (typeof indexedDB === 'undefined') return null;
-  const db = await openDB();
-  if (!db.objectStoreNames.contains(STORES.drafts)) return null;
+  const auxDb = await openAuxDB();
+  if (!auxDb.objectStoreNames.contains(STORES.drafts)) return null;
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORES.drafts, 'readonly');
+    const tx = auxDb.transaction(STORES.drafts, 'readonly');
     const req = tx.objectStore(STORES.drafts).get(key);
     req.onsuccess = () => {
       const row = req.result as { key: string; value: T } | undefined;
@@ -316,9 +368,9 @@ export async function getDraft<T>(key: string): Promise<T | null> {
 
 export async function putDraft<T>(key: string, value: T): Promise<boolean> {
   if (typeof indexedDB === 'undefined') return false;
-  const db = await openDB();
-  if (!db.objectStoreNames.contains(STORES.drafts)) return false;
-  await runWrite(db, STORES.drafts, (store) => {
+  const auxDb = await openAuxDB();
+  if (!auxDb.objectStoreNames.contains(STORES.drafts)) return false;
+  await runWrite(auxDb, STORES.drafts, (store) => {
     store.put({ key, value, updatedAt: Date.now() });
   });
   return true;
@@ -326,9 +378,9 @@ export async function putDraft<T>(key: string, value: T): Promise<boolean> {
 
 export async function deleteDraft(key: string): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
-  const db = await openDB();
-  if (!db.objectStoreNames.contains(STORES.drafts)) return;
-  await runWrite(db, STORES.drafts, (store) => {
+  const auxDb = await openAuxDB();
+  if (!auxDb.objectStoreNames.contains(STORES.drafts)) return;
+  await runWrite(auxDb, STORES.drafts, (store) => {
     store.delete(key);
   });
 }
@@ -355,6 +407,25 @@ export async function clearAllData(): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const auxDb = await openAuxDB();
+      const auxNames = [STORES.attemptEvents, STORES.drafts].filter((n) =>
+        auxDb.objectStoreNames.contains(n),
+      );
+      if (auxNames.length > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = auxDb.transaction(auxNames, 'readwrite');
+          for (const name of auxNames) tx.objectStore(name).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+    } catch {
+      // ignore aux clear error
+    }
+  }
 }
 
 export async function replaceAllData(payload: BackupPayload): Promise<void> {
@@ -392,13 +463,32 @@ export async function replaceAllData(payload: BackupPayload): Promise<void> {
       const dStore = tx.objectStore(STORES.dailyLogs);
       for (const d of payload.dailyLogs ?? []) dStore.put(d);
     }
-    if (db.objectStoreNames.contains(STORES.attemptEvents)) {
-      const eStore = tx.objectStore(STORES.attemptEvents);
-      for (const ev of payload.attemptEvents ?? []) eStore.put(ev);
-    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const auxDb = await openAuxDB();
+      const auxNames = [STORES.attemptEvents, STORES.drafts].filter((n) =>
+        auxDb.objectStoreNames.contains(n),
+      );
+      if (auxNames.length > 0) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = auxDb.transaction(auxNames, 'readwrite');
+          for (const name of auxNames) tx.objectStore(name).clear();
+          if (auxDb.objectStoreNames.contains(STORES.attemptEvents)) {
+            const eStore = tx.objectStore(STORES.attemptEvents);
+            for (const ev of payload.attemptEvents ?? []) eStore.put(ev);
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+    } catch {
+      // ignore aux write error
+    }
+  }
 }
 
 export function estimateStorageStats(
