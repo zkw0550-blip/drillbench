@@ -1,7 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { CloudDownload, CloudUpload, Download, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
+import { CloudDownload, CloudUpload, Download, RefreshCw, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import { estimateStorageStats } from '../../lib/db';
+import type { CloudGistSummary } from '../../lib/cloudBackup';
 import { GEMINI_MODEL_OPTIONS } from '../../lib/gemini';
 import { formatBytes, formatDateTime } from '../../lib/utils';
 import { Modal } from './Modal';
@@ -30,6 +31,7 @@ export const SettingsModal: React.FC = () => {
     restoreDemoQuestions,
     exportFullBackup,
     importFullBackup,
+    listCloudBackups,
     pushCloudBackup,
     pullCloudBackup,
     clearPracticeHistory,
@@ -41,8 +43,9 @@ export const SettingsModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('prefs');
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [cloudBusy, setCloudBusy] = useState<'push' | 'pull' | null>(null);
+  const [cloudBusy, setCloudBusy] = useState<'push' | 'pull' | 'list' | null>(null);
   const [confirmCloudPull, setConfirmCloudPull] = useState(false);
+  const [cloudGists, setCloudGists] = useState<CloudGistSummary[] | null>(null);
 
   const storageStats = useMemo(
     () =>
@@ -482,14 +485,99 @@ export const SettingsModal: React.FC = () => {
                     <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
                       私有 Gist ID（首次上传留空自动创建）
                     </label>
-                    <input
-                      value={settings.githubGistId}
-                      onChange={(e) => updateSettings({ githubGistId: e.target.value })}
-                      placeholder="自动生成或填入另一台设备的 ID"
-                      className="db-input font-mono-code w-full px-2.5 py-1.5 text-xs"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={settings.githubGistId}
+                        onChange={(e) => updateSettings({ githubGistId: e.target.value })}
+                        placeholder="填入或点右侧查找"
+                        className="db-input font-mono-code min-w-0 flex-1 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={cloudBusy !== null || !settings.githubGistToken.trim()}
+                        onClick={async () => {
+                          setCloudBusy('list');
+                          const res = await listCloudBackups();
+                          setCloudBusy(null);
+                          if (!res.ok) {
+                            notify(res.error || '查询云端存档失败', 'error');
+                            return;
+                          }
+                          setCloudGists(res.gists);
+                          if (res.gists.length === 0) {
+                            notify('当前 Token 下未找到 DrillBench 云端存档', 'info');
+                          } else {
+                            notify(`找到 ${res.gists.length} 份云端存档，点击即可切换绑定`, 'success');
+                          }
+                        }}
+                        className="db-btn-ghost flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-[11px] whitespace-nowrap"
+                        title="列出当前 GitHub Token 下的所有 DrillBench 云端备份（区分电脑与平板）"
+                      >
+                        <RefreshCw size={12} className={cloudBusy === 'list' ? 'animate-spin' : ''} />
+                        查找云端存档
+                      </button>
+                    </div>
                   </div>
                 </div>
+
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  提示：电脑和平板需绑定同一个 Gist ID；若另一台设备已上传，点「查找云端存档」即可直接选中并合并拉取。
+                </div>
+
+                {cloudGists && cloudGists.length > 0 && (
+                  <div
+                    className="space-y-1.5 rounded-[2px] border p-2"
+                    style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+                  >
+                    <div className="flex items-center justify-between px-1 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      <span>已找到 {cloudGists.length} 份云端存档（按最新时间排序）：</span>
+                      <button
+                        type="button"
+                        onClick={() => setCloudGists(null)}
+                        className="underline"
+                      >
+                        收起
+                      </button>
+                    </div>
+                    <div className="max-h-36 space-y-1 overflow-y-auto">
+                      {cloudGists.map((g) => {
+                        const isBound = g.id === settings.githubGistId.trim();
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => {
+                              updateSettings({ githubGistId: g.id });
+                              notify(`已切换绑定至：${g.description}`, 'info');
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-[2px] border px-2.5 py-1.5 text-left text-[11px] transition-colors hover:bg-[var(--bg-hover)]"
+                            style={{
+                              borderColor: isBound ? 'var(--info)' : 'var(--border-subtle)',
+                              background: isBound ? 'var(--info-soft)' : 'transparent',
+                            }}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                {g.description}
+                              </div>
+                              <div className="font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                ID: {g.id.slice(0, 12)}… · {formatBytes(g.sizeBytes)} · {formatDateTime(g.updatedAt)}
+                              </div>
+                            </div>
+                            {isBound && (
+                              <span
+                                className="shrink-0 rounded-[2px] px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{ background: 'var(--info)', color: '#050811' }}
+                              >
+                                当前绑定
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <label className="flex cursor-pointer items-center justify-between gap-3">
                   <span style={{ color: 'var(--text-secondary)' }}>
@@ -509,15 +597,37 @@ export const SettingsModal: React.FC = () => {
                       ? `上次云同步：${formatDateTime(settings.lastCloudSyncAt)}`
                       : '尚未进行云端同步（备份自动剔除密钥）'}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        cloudBusy !== null ||
+                        (!settings.githubGistId.trim() && !settings.githubGistToken.trim())
+                      }
+                      onClick={async () => {
+                        setCloudBusy('pull');
+                        await pullCloudBackup({ mode: 'merge' });
+                        setCloudBusy(null);
+                      }}
+                      className="db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold"
+                      style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                      title="合并云端与本机两端记录，不丢失任意一边刷题历史"
+                    >
+                      <CloudDownload size={13} />
+                      {cloudBusy === 'pull' ? '拉取中…' : '拉取并合并'}
+                    </button>
                     {!confirmCloudPull ? (
                       <button
                         type="button"
-                        disabled={cloudBusy !== null || !settings.githubGistId.trim()}
+                        disabled={
+                          cloudBusy !== null ||
+                          (!settings.githubGistId.trim() && !settings.githubGistToken.trim())
+                        }
                         onClick={() => setConfirmCloudPull(true)}
                         className="db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                        title="用云端存档完全覆盖本机数据"
                       >
-                        <CloudDownload size={13} /> 云端拉取
+                        拉取并覆盖
                       </button>
                     ) : (
                       <>
@@ -533,7 +643,7 @@ export const SettingsModal: React.FC = () => {
                           disabled={cloudBusy !== null}
                           onClick={async () => {
                             setCloudBusy('pull');
-                            await pullCloudBackup();
+                            await pullCloudBackup({ mode: 'replace' });
                             setCloudBusy(null);
                             setConfirmCloudPull(false);
                           }}

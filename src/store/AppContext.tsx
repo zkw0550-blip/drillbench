@@ -64,9 +64,12 @@ import {
   saveConfusionPairs,
 } from '../lib/mistakeInsights';
 import {
+  listDrillBenchGists,
+  mergeBackupPayloads,
   pullBackupFromGitHubGist,
   pushBackupToGitHubGist,
   shouldRemindBackup,
+  type CloudGistSummary,
 } from '../lib/cloudBackup';
 import { formatDateKey, generateId, triggerDownload } from '../lib/utils';
 
@@ -188,9 +191,10 @@ interface AppContextValue {
   clearDemoQuestions: () => Promise<void>;
   restoreDemoQuestions: () => Promise<number>;
   exportFullBackup: () => void;
-  importFullBackup: (jsonText: string) => Promise<void>;
+  importFullBackup: (jsonText: string, mode?: 'merge' | 'replace') => Promise<void>;
+  listCloudBackups: () => Promise<{ ok: boolean; gists: CloudGistSummary[]; error?: string }>;
   pushCloudBackup: (silent?: boolean) => Promise<boolean>;
-  pullCloudBackup: () => Promise<boolean>;
+  pullCloudBackup: (opts?: { gistId?: string; mode?: 'merge' | 'replace' }) => Promise<boolean>;
   backupOverdue: boolean;
   resetAllData: () => Promise<void>;
 }
@@ -1010,29 +1014,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [buildBackupPayload, notify]);
 
   const importFullBackup = useCallback(
-    async (jsonText: string) => {
+    async (jsonText: string, mode: 'merge' | 'replace' = 'replace') => {
       const parsed = JSON.parse(jsonText) as BackupPayload;
       if (!parsed || !Array.isArray(parsed.questions)) {
         throw new Error('无效的备份文件格式');
       }
-      await replaceAllData(parsed);
+      const finalPayload =
+        mode === 'merge' ? mergeBackupPayloads(buildBackupPayload(), parsed) : parsed;
+
+      await replaceAllData(finalPayload);
       clearActivePracticeSession();
       clearActiveReviewSession();
       localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+
+      const sortedRecords = (finalPayload.records ?? [])
+        .slice()
+        .sort((a, b) => b.finishedAt - a.finishedAt);
       const pMap: Record<string, QuestionProgress> = {};
-      for (const p of parsed.progress ?? []) pMap[p.questionId] = p;
+      for (const p of finalPayload.progress ?? []) pMap[p.questionId] = p;
       const dMap: Record<string, DailyActivity> = {};
-      for (const d of parsed.dailyLogs ?? []) dMap[d.date] = d;
-      setQuestions(parsed.questions);
+      for (const d of finalPayload.dailyLogs ?? []) dMap[d.date] = d;
+
+      // Sync refs immediately so back-to-back exports/uploads see restored data
+      questionsRef.current = finalPayload.questions;
+      progressRef.current = pMap;
+      recordsRef.current = sortedRecords;
+      dailyRef.current = dMap;
+
+      setQuestions(finalPayload.questions);
       setProgressMap(pMap);
-      setRecords((parsed.records ?? []).slice().sort((a, b) => b.finishedAt - a.finishedAt));
+      setRecords(sortedRecords);
       setDailyLogs(dMap);
-      if (Array.isArray(parsed.confusionPairs)) {
-        const cleanedPairs = sanitizeConfusionPairs(parsed.confusionPairs);
+
+      if (Array.isArray(finalPayload.confusionPairs)) {
+        const cleanedPairs = sanitizeConfusionPairs(finalPayload.confusionPairs);
         saveConfusionPairs(cleanedPairs);
+        confusionPairsRef.current = cleanedPairs;
         setConfusionPairs(cleanedPairs);
       }
-      if (parsed.settings) {
+
+      if (mode === 'replace' && parsed.settings) {
         const localCur = settingsRef.current;
         const mergedSettings: AppSettings = {
           ...DEFAULT_SETTINGS,
@@ -1044,39 +1065,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveSettings(mergedSettings);
         setSettings(mergedSettings);
       }
-      notify(`已恢复备份：共 ${parsed.questions.length} 道题目`, 'success');
+
+      notify(
+        mode === 'merge'
+          ? `已智能合并备份：共 ${finalPayload.questions.length} 道题 · ${sortedRecords.length} 条记录`
+          : `已恢复备份：共 ${finalPayload.questions.length} 道题 · ${sortedRecords.length} 条记录`,
+        'success',
+      );
     },
-    [notify],
+    [buildBackupPayload, notify],
   );
 
-  const pullCloudBackup = useCallback(async (): Promise<boolean> => {
-    const cur = settingsRef.current;
-    if (!cur.githubGistId.trim()) {
-      notify('请先填写云端备份 Gist ID', 'warning');
-      return false;
-    }
-    const res = await pullBackupFromGitHubGist({
-      token: cur.githubGistToken,
-      gistId: cur.githubGistId,
-    });
-    if (!res.ok || !res.jsonText) {
-      notify(res.error || '云端拉取失败', 'error');
-      return false;
-    }
-    try {
-      await importFullBackup(res.jsonText);
-      const now = res.updatedAt ?? Date.now();
-      setSettings((prev) => {
-        const next: AppSettings = { ...prev, lastCloudSyncAt: now, lastBackupAt: now };
-        saveSettings(next);
-        return next;
+  const listCloudBackups = useCallback(async () => {
+    return listDrillBenchGists(settingsRef.current.githubGistToken);
+  }, []);
+
+  const pullCloudBackup = useCallback(
+    async (opts?: { gistId?: string; mode?: 'merge' | 'replace' }): Promise<boolean> => {
+      const cur = settingsRef.current;
+      let targetGistId = (opts?.gistId ?? cur.githubGistId).trim();
+
+      if (!targetGistId && cur.githubGistToken.trim()) {
+        const found = await listDrillBenchGists(cur.githubGistToken);
+        if (!found.ok) {
+          notify(found.error || '无法查询云端备份列表', 'error');
+          return false;
+        }
+        if (found.gists.length === 0) {
+          notify('当前 GitHub Token 下未找到任何 DrillBench 云端存档', 'warning');
+          return false;
+        }
+        targetGistId = found.gists[0].id;
+      }
+
+      if (!targetGistId) {
+        notify('请先填写 Gist ID，或填写 Token 后点击「查找云端存档」', 'warning');
+        return false;
+      }
+
+      const res = await pullBackupFromGitHubGist({
+        token: cur.githubGistToken,
+        gistId: targetGistId,
       });
-      return true;
-    } catch (err) {
-      notify(err instanceof Error ? err.message : '解析云端备份失败', 'error');
-      return false;
-    }
-  }, [importFullBackup, notify]);
+      if (!res.ok || !res.jsonText) {
+        notify(res.error || '云端拉取失败', 'error');
+        return false;
+      }
+      try {
+        await importFullBackup(res.jsonText, opts?.mode ?? 'merge');
+        const now = res.updatedAt ?? Date.now();
+        setSettings((prev) => {
+          const next: AppSettings = {
+            ...prev,
+            githubGistId: targetGistId,
+            lastCloudSyncAt: now,
+            lastBackupAt: now,
+          };
+          saveSettings(next);
+          return next;
+        });
+        return true;
+      } catch (err) {
+        notify(err instanceof Error ? err.message : '解析云端备份失败', 'error');
+        return false;
+      }
+    },
+    [importFullBackup, notify],
+  );
 
   const backupOverdue = useMemo(
     () =>
@@ -1231,6 +1286,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     restoreDemoQuestions,
     exportFullBackup,
     importFullBackup,
+    listCloudBackups,
     pushCloudBackup,
     pullCloudBackup,
     backupOverdue,
