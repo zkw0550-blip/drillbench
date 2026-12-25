@@ -233,6 +233,26 @@ describe('cloudBackup', () => {
     expect(roundTrip.settings?.githubGistToken).toBe('');
   });
 
+  it('reports filename and diagnostic shape when Gist JSON is not a valid backup', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        updated_at: '2026-12-25T03:00:00Z',
+        files: {
+          'unexpected.json': {
+            content: JSON.stringify({ foo: 1, bar: 'baz' }),
+          },
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await pullBackupFromGitHubGist({ token: 'ghp_abc', gistId: 'bad_gist' });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('unexpected.json');
+    expect(res.error).toContain('keys: foo, bar');
+  });
+
   it('smartly merges local (PC) and remote (Tablet) backups without losing either side', () => {
     const local = makePayload({
       progress: [

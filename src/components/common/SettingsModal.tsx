@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { CloudDownload, CloudUpload, Download, RefreshCw, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import { estimateStorageStats } from '../../lib/db';
-import type { CloudGistSummary } from '../../lib/cloudBackup';
+import { CLOUD_SYNC_VERSION, type CloudGistSummary } from '../../lib/cloudBackup';
 import { GEMINI_MODEL_OPTIONS } from '../../lib/gemini';
 import { formatBytes, formatDateTime } from '../../lib/utils';
 import { Modal } from './Modal';
@@ -463,6 +463,12 @@ export const SettingsModal: React.FC = () => {
               {/* 03 Online Cloud Backup via GitHub Private Gist */}
               <div className="rhine-micro flex items-center gap-2 text-[10px]" style={{ color: 'var(--info)' }}>
                 <span>03 联网私有云同步（GitHub Private Gist）</span>
+                <span
+                  className="font-mono-code rounded-[2px] border px-1.5 py-0.5 text-[9px] font-semibold leading-none"
+                  style={{ borderColor: 'var(--info)', background: 'var(--info-soft)', color: 'var(--info)' }}
+                >
+                  SYNC {CLOUD_SYNC_VERSION}
+                </span>
                 <span className="h-[1px] flex-1" style={{ background: 'var(--border-subtle)' }} />
               </div>
               <div

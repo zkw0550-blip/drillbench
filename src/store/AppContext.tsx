@@ -1035,6 +1035,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const importFullBackup = useCallback(
     async (jsonText: string, mode: 'merge' | 'replace' = 'replace') => {
       const parsed = JSON.parse(jsonText) as BackupPayload;
+      if (Array.isArray(parsed)) {
+        throw new Error(
+          '检测到这是纯题库 JSON（不含刷题记录），请点击顶部「导入」按钮导入题库，勿在完整存档恢复处导入',
+        );
+      }
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        (parsed as unknown as Record<string, unknown>).__drillbenchChunks === true
+      ) {
+        throw new Error(
+          '检测到这是云端分片索引文件，请刷新页面确认显示 SYNC v2.1 后直接点击「拉取并合并」自动重组',
+        );
+      }
       if (!parsed || !Array.isArray(parsed.questions)) {
         throw new Error('无效的备份文件格式');
       }

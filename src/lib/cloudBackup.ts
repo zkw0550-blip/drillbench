@@ -7,9 +7,10 @@ import type {
   SessionRecord,
 } from '../types';
 
+export const CLOUD_SYNC_VERSION = 'v2.1';
 export const GIST_BACKUP_FILENAME = 'drillbench-backup.json';
-export const GIST_CHUNK_THRESHOLD = 750_000;
-export const GIST_CHUNK_SIZE = 650_000;
+export const GIST_CHUNK_THRESHOLD = 900_000;
+export const GIST_CHUNK_SIZE = 800_000;
 
 const PART_FILE_RE = /^drillbench-backup\.part\d+\.txt$/;
 
@@ -352,9 +353,10 @@ export async function pullBackupFromGitHubGist(opts: {
       updated_at?: string;
       files?: Record<string, GistFileEntry>;
     };
-    const file =
-      data.files?.[GIST_BACKUP_FILENAME] ??
-      (data.files ? Object.values(data.files).find((f) => f) : undefined);
+    const chosenFilename = data.files?.[GIST_BACKUP_FILENAME]
+      ? GIST_BACKUP_FILENAME
+      : Object.keys(data.files ?? {})[0] || GIST_BACKUP_FILENAME;
+    const file = data.files?.[chosenFilename];
     if (!file) {
       return { ok: false, error: `Gist 中未找到 ${GIST_BACKUP_FILENAME}` };
     }
@@ -386,7 +388,15 @@ export async function pullBackupFromGitHubGist(opts: {
     }
 
     if (!parsed || !Array.isArray((parsed as Partial<BackupPayload>).questions)) {
-      return { ok: false, error: '云端文件不是有效的 DrillBench 备份格式' };
+      const shapeDesc = Array.isArray(parsed)
+        ? `Array(${parsed.length})`
+        : parsed && typeof parsed === 'object'
+          ? `keys: ${Object.keys(parsed as Record<string, unknown>).slice(0, 6).join(', ') || '(empty)'}`
+          : typeof parsed;
+      return {
+        ok: false,
+        error: `云端文件（${chosenFilename}）不是有效的 DrillBench 备份格式（检测到：${shapeDesc}）`,
+      };
     }
 
     return {
