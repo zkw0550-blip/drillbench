@@ -49,10 +49,69 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+function attachVersionChange(db: IDBDatabase): void {
+  db.onversionchange = () => {
+    db.close();
+    dbPromise = null;
+  };
+}
+
+export function resetDBConnectionForTests(): void {
+  dbPromise = null;
+}
+
+function openExistingDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('IndexedDB fallback open timed out'));
+    }, 3000);
+
+    const req = indexedDB.open(DB_NAME);
+    req.onsuccess = () => {
+      if (settled) {
+        req.result.close();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      attachVersionChange(req.result);
+      resolve(req.result);
+    };
+    req.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(req.error ?? new Error('Failed to open existing IndexedDB'));
+    };
+  });
+}
+
 function openDB(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    const fallbackToExisting = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      openExistingDB().then(resolve, (err) => {
+        dbPromise = null;
+        reject(err);
+      });
+    };
+
+    const timer = setTimeout(() => {
+      // Another older tab may still hold a v1 connection without onversionchange
+      fallbackToExisting();
+    }, 1500);
+
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onblocked = () => {
+      fallbackToExisting();
+    };
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORES.questions)) {
@@ -74,8 +133,20 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORES.drafts, { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      if (settled) {
+        req.result.close();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      attachVersionChange(req.result);
+      resolve(req.result);
+    };
     req.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       dbPromise = null;
       reject(req.error);
     };
@@ -84,6 +155,9 @@ function openDB(): Promise<IDBDatabase> {
 }
 
 function getAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
+  if (!db.objectStoreNames.contains(storeName)) {
+    return Promise.resolve([]);
+  }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
     const store = tx.objectStore(storeName);
@@ -211,6 +285,7 @@ export async function putDailyLog(log: DailyActivity): Promise<void> {
 
 export async function putAttemptEvent(ev: AttemptEvent): Promise<void> {
   const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.attemptEvents)) return;
   await runWrite(db, STORES.attemptEvents, (store) => {
     store.put(ev);
   });
@@ -218,6 +293,7 @@ export async function putAttemptEvent(ev: AttemptEvent): Promise<void> {
 
 export async function clearAttemptEvents(): Promise<void> {
   const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.attemptEvents)) return;
   await runWrite(db, STORES.attemptEvents, (store) => {
     store.clear();
   });
@@ -226,6 +302,7 @@ export async function clearAttemptEvents(): Promise<void> {
 export async function getDraft<T>(key: string): Promise<T | null> {
   if (typeof indexedDB === 'undefined') return null;
   const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.drafts)) return null;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORES.drafts, 'readonly');
     const req = tx.objectStore(STORES.drafts).get(key);
@@ -237,17 +314,20 @@ export async function getDraft<T>(key: string): Promise<T | null> {
   });
 }
 
-export async function putDraft<T>(key: string, value: T): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+export async function putDraft<T>(key: string, value: T): Promise<boolean> {
+  if (typeof indexedDB === 'undefined') return false;
   const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.drafts)) return false;
   await runWrite(db, STORES.drafts, (store) => {
     store.put({ key, value, updatedAt: Date.now() });
   });
+  return true;
 }
 
 export async function deleteDraft(key: string): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
   const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.drafts)) return;
   await runWrite(db, STORES.drafts, (store) => {
     store.delete(key);
   });
@@ -263,7 +343,11 @@ export async function clearAllData(): Promise<void> {
       STORES.dailyLogs,
       STORES.attemptEvents,
       STORES.drafts,
-    ];
+    ].filter((n) => db.objectStoreNames.contains(n));
+    if (names.length === 0) {
+      resolve();
+      return;
+    }
     const tx = db.transaction(names, 'readwrite');
     for (const name of names) {
       tx.objectStore(name).clear();
@@ -283,25 +367,35 @@ export async function replaceAllData(payload: BackupPayload): Promise<void> {
       STORES.dailyLogs,
       STORES.attemptEvents,
       STORES.drafts,
-    ];
+    ].filter((n) => db.objectStoreNames.contains(n));
+    if (names.length === 0) {
+      resolve();
+      return;
+    }
     const tx = db.transaction(names, 'readwrite');
-    const qStore = tx.objectStore(STORES.questions);
-    const pStore = tx.objectStore(STORES.progress);
-    const rStore = tx.objectStore(STORES.records);
-    const dStore = tx.objectStore(STORES.dailyLogs);
-    const eStore = tx.objectStore(STORES.attemptEvents);
-    const draftStore = tx.objectStore(STORES.drafts);
-    qStore.clear();
-    pStore.clear();
-    rStore.clear();
-    dStore.clear();
-    eStore.clear();
-    draftStore.clear();
-    for (const q of payload.questions ?? []) qStore.put(q);
-    for (const p of payload.progress ?? []) pStore.put(p);
-    for (const r of payload.records ?? []) rStore.put(r);
-    for (const d of payload.dailyLogs ?? []) dStore.put(d);
-    for (const ev of payload.attemptEvents ?? []) eStore.put(ev);
+    for (const name of names) {
+      tx.objectStore(name).clear();
+    }
+    if (db.objectStoreNames.contains(STORES.questions)) {
+      const qStore = tx.objectStore(STORES.questions);
+      for (const q of payload.questions ?? []) qStore.put(q);
+    }
+    if (db.objectStoreNames.contains(STORES.progress)) {
+      const pStore = tx.objectStore(STORES.progress);
+      for (const p of payload.progress ?? []) pStore.put(p);
+    }
+    if (db.objectStoreNames.contains(STORES.records)) {
+      const rStore = tx.objectStore(STORES.records);
+      for (const r of payload.records ?? []) rStore.put(r);
+    }
+    if (db.objectStoreNames.contains(STORES.dailyLogs)) {
+      const dStore = tx.objectStore(STORES.dailyLogs);
+      for (const d of payload.dailyLogs ?? []) dStore.put(d);
+    }
+    if (db.objectStoreNames.contains(STORES.attemptEvents)) {
+      const eStore = tx.objectStore(STORES.attemptEvents);
+      for (const ev of payload.attemptEvents ?? []) eStore.put(ev);
+    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

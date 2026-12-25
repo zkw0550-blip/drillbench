@@ -377,8 +377,9 @@ export async function saveActivePracticeSessionAsync(
     return;
   }
   try {
-    await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, session);
-    clearActivePracticeSession();
+    const saved = await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, session);
+    if (saved) clearActivePracticeSession();
+    else saveActivePracticeSession(session);
   } catch {
     saveActivePracticeSession(session);
   }
@@ -400,8 +401,8 @@ export async function loadActivePracticeSessionAsync(
   const legacy = loadActivePracticeSession(validQuestionIds);
   if (legacy) {
     try {
-      await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, legacy);
-      clearActivePracticeSession();
+      const saved = await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, legacy);
+      if (saved) clearActivePracticeSession();
     } catch {
       // ignore migration failure
     }
@@ -426,8 +427,9 @@ export async function saveActiveReviewSessionAsync(session: ActiveReviewSession)
     return;
   }
   try {
-    await putDraft(ACTIVE_REVIEW_STORAGE_KEY, session);
-    clearActiveReviewSession();
+    const saved = await putDraft(ACTIVE_REVIEW_STORAGE_KEY, session);
+    if (saved) clearActiveReviewSession();
+    else saveActiveReviewSession(session);
   } catch {
     saveActiveReviewSession(session);
   }
@@ -449,8 +451,8 @@ export async function loadActiveReviewSessionAsync(
   const legacy = loadActiveReviewSession(validQuestionIds);
   if (legacy) {
     try {
-      await putDraft(ACTIVE_REVIEW_STORAGE_KEY, legacy);
-      clearActiveReviewSession();
+      const saved = await putDraft(ACTIVE_REVIEW_STORAGE_KEY, legacy);
+      if (saved) clearActiveReviewSession();
     } catch {
       // ignore migration failure
     }
