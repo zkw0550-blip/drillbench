@@ -274,6 +274,7 @@ export const RecitePage: React.FC = () => {
             index={safeIdx}
             total={list.length}
             mode="recite"
+            cyberMode={settings.cyberPracticeMode}
             selectedAnswer={[]}
             revealed={isRevealed}
             onlyExplainMode={onlyExplain}
@@ -307,6 +308,7 @@ export const RecitePage: React.FC = () => {
               currentIndex={safeIdx}
               onJump={setIndex}
               title="题目速览"
+              cyberMode={settings.cyberPracticeMode}
               subtitle={`${safeIdx + 1}/${list.length}`}
               showLegend={false}
             />

@@ -593,6 +593,7 @@ export const ExamPage: React.FC = () => {
               index={index}
               total={paper.length}
               mode="exam"
+              cyberMode={settings.cyberPracticeMode}
               selectedAnswer={currentSelected}
               flagged={flagged.has(currentItem.question.id)}
               onToggleFlag={() =>
@@ -623,6 +624,7 @@ export const ExamPage: React.FC = () => {
               currentIndex={index}
               onJump={setIndex}
               isExam
+              cyberMode={settings.cyberPracticeMode}
               subtitle={`${answeredCount}/${paper.length}`}
               footer={
                 <button

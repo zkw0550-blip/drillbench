@@ -49,8 +49,22 @@ export const App: React.FC = () => {
     );
   }
 
+  const isDrillView =
+    activeView === 'practice' ||
+    activeView === 'exam' ||
+    activeView === 'review' ||
+    activeView === 'recite';
+  const cyberActive = Boolean(settings.cyberPracticeMode && isDrillView);
+
   return (
-    <div className="relative flex min-h-screen flex-col" style={{ background: 'transparent' }}>
+    <div
+      data-cyber={cyberActive ? 'on' : 'off'}
+      className="relative flex min-h-screen flex-col"
+      style={{
+        background: cyberActive ? 'var(--bg-canvas)' : 'transparent',
+        color: 'var(--text-primary)',
+      }}
+    >
       <RhineBackdrop />
 
       <div className="relative z-10 flex min-h-screen flex-col">
@@ -80,7 +94,9 @@ export const App: React.FC = () => {
             style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
           >
             <div className="rhine-micro mx-auto max-w-[1480px]" style={{ color: 'var(--text-muted)' }}>
-              RHINE LAB RESEARCH TERMINAL // {settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB
+              {cyberActive
+                ? `NETRUNNER DRILL TERMINAL // ${settings.operatorId || 'LAB-01'} · NEURAL SYNC ACTIVE · LOCAL INDEXEDDB`
+                : `RHINE LAB RESEARCH TERMINAL // ${settings.operatorId || 'LAB-01'} · DRILLBENCH ENGINE · LOCAL INDEXEDDB`}
             </div>
           </footer>
         )}

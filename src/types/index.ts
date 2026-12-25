@@ -96,6 +96,7 @@ export interface AppSettings {
   bgPattern: RhineBgPattern;
   showWatermark: boolean;
   showAmbientGlow: boolean;
+  cyberPracticeMode: boolean;
   bootSplashMode: BootSplashMode;
   bootSplashStyle: BootSplashStyle;
   bootSoundEnabled: boolean;

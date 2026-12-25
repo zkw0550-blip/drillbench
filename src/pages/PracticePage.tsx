@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, History, Play, RotateCcw, Shuffle, Trash2, Zap } from 'lucide-react';
+import { CheckCircle2, Cpu, Flame, History, Play, RotateCcw, Shuffle, Trash2, Zap } from 'lucide-react';
 import type { Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import {
@@ -57,6 +57,8 @@ export const PracticePage: React.FC = () => {
   const [snapshots, setSnapshots] = useState<Record<string, AttemptSnapshot>>({});
   const [pausedDraft, setPausedDraft] = useState<ActivePracticeSession | null>(null);
   const [noteExpanded, setNoteExpanded] = useState(false);
+  const [sessionCombo, setSessionCombo] = useState(0);
+  const [bestCombo, setBestCombo] = useState(0);
   const sessionIdRef = useRef<string>(generateId('rec'));
   const snapshotsRef = useRef<Record<string, AttemptSnapshot>>({});
   const startedAtRef = useRef<number>(Date.now());
@@ -152,6 +154,8 @@ export const PracticePage: React.FC = () => {
       setSessionTitle(title);
       setSessionMode(mode);
       setNoteExpanded(false);
+      setSessionCombo(0);
+      setBestCombo(0);
       setActive(true);
 
       saveActivePracticeSession({
@@ -396,6 +400,15 @@ export const PracticePage: React.FC = () => {
           Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)),
         );
         const res = recordAnswer(currentQuestion.id, [key], { studySeconds: elapsedSec });
+        if (res.isCorrect) {
+          setSessionCombo((prev) => {
+            const next = prev + 1;
+            setBestCombo((best) => Math.max(best, next));
+            return next;
+          });
+        } else {
+          setSessionCombo(0);
+        }
         commitAnswerSnapshot(currentQuestion.id, {
           selected: [key],
           submitted: true,
@@ -439,6 +452,15 @@ export const PracticePage: React.FC = () => {
     if (!currentQuestion || currentSnap.submitted || currentSnap.selected.length === 0) return;
     const elapsedSec = Math.max(1, Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)));
     const res = recordAnswer(currentQuestion.id, currentSnap.selected, { studySeconds: elapsedSec });
+    if (res.isCorrect) {
+      setSessionCombo((prev) => {
+        const next = prev + 1;
+        setBestCombo((best) => Math.max(best, next));
+        return next;
+      });
+    } else {
+      setSessionCombo(0);
+    }
     commitAnswerSnapshot(currentQuestion.id, {
       ...currentSnap,
       submitted: true,
@@ -487,6 +509,8 @@ export const PracticePage: React.FC = () => {
     setSessionTitle(pausedDraft.title);
     setSessionMode(pausedDraft.mode);
     setNoteExpanded(false);
+    setSessionCombo(0);
+    setBestCombo(0);
     setPausedDraft(null);
     setActive(true);
     saveActivePracticeSession({
@@ -624,17 +648,42 @@ export const PracticePage: React.FC = () => {
     geminiContext,
   ]);
 
+  const isCyber = settings.cyberPracticeMode;
+  const handleToggleCyberHud = () => {
+    const next = !settings.cyberPracticeMode;
+    updateSettings({ cyberPracticeMode: next });
+    notify(next ? '已切换至赛博朋克刷题 HUD' : '已切换回莱茵实验室刷题界面', 'info');
+  };
+
   if (!active) {
     const draftAnsweredCount = pausedDraft
       ? pausedDraft.queueIds.filter((id) => Boolean(pausedDraft.snapshots[id]?.submitted)).length
       : 0;
     return (
       <div className="mx-auto max-w-3xl space-y-5">
-        <div>
-          <h1 className="text-lg font-bold">顺序 / 专项 / 随机刷题</h1>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            选择练习范围后进入高密度沉浸刷题工作区，所有作答记录自动永久保存，除非手动删除历史
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            {isCyber && (
+              <div className="rhine-micro mb-1" style={{ color: '#00f0ff' }}>
+                NIGHT CITY // NEURAL DRILL BRIEFING
+              </div>
+            )}
+            <h1 className="text-lg font-bold">顺序 / 专项 / 随机刷题</h1>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              选择练习范围后进入高密度沉浸刷题工作区，所有作答记录自动永久保存，除非手动删除历史
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleToggleCyberHud}
+            className={`db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 font-mono-code text-[11px] font-semibold ${
+              isCyber ? 'cyber-hud-toggle-on' : ''
+            }`}
+            title="一键切换赛博朋克刷题 HUD / 莱茵实验室界面"
+          >
+            <Cpu size={13} />
+            {isCyber ? 'CYBER HUD: ON' : '赛博 HUD'}
+          </button>
         </div>
 
         {pausedDraft && (
@@ -675,7 +724,8 @@ export const PracticePage: React.FC = () => {
           </div>
         )}
 
-        <div className="db-card space-y-4 p-5">
+        <div className="db-card space-y-4 overflow-hidden p-5">
+          {isCyber && <div className="cyber-hazard-strip -mx-5 -mt-5 mb-4" />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -881,116 +931,173 @@ export const PracticePage: React.FC = () => {
   const submittedCount = sessionQuestions.filter((q) => snapshots[q.id]?.submitted).length;
   const correctCount = sessionQuestions.filter((q) => snapshots[q.id]?.isCorrect).length;
   const accPct = submittedCount > 0 ? Math.round((correctCount / submittedCount) * 100) : 0;
+  const progressPct =
+    sessionQuestions.length > 0 ? Math.round((submittedCount / sessionQuestions.length) * 100) : 0;
   const allCompleted = sessionQuestions.length > 0 && submittedCount === sessionQuestions.length;
 
   return (
     <div className="space-y-4">
       {/* Top Session Bar */}
-      <div className="db-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {sessionTitle}
-          </span>
-          <span className="font-mono-code" style={{ color: 'var(--text-secondary)' }}>
-            已答 {submittedCount}/{sessionQuestions.length}
-          </span>
-          <span className="font-mono-code" style={{ color: accPct >= 70 ? 'var(--success)' : submittedCount > 0 ? 'var(--hard)' : 'var(--text-muted)' }}>
-            正确率 {submittedCount > 0 ? `${accPct}%` : '--'}
-          </span>
-          <span
-            className="inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium"
-            style={{
-              borderColor: 'var(--success)',
-              background: 'var(--success-soft)',
-              color: 'var(--success)',
-            }}
-            title="每答一题都会自动写入本地历史记录，除非你手动删除历史"
-          >
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--success)' }} />
-            自动保存历史
-          </span>
-        </div>
+      <div className="db-card overflow-hidden p-0">
+        {isCyber && <div className="cyber-hazard-strip" />}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {isCyber && (
+              <span
+                className="rhine-micro rounded-[2px] border px-1.5 py-0.5 text-[9px]"
+                style={{
+                  borderColor: sessionMode === 'wrong' ? 'rgba(255, 42, 109, 0.55)' : 'rgba(0, 240, 255, 0.5)',
+                  background: sessionMode === 'wrong' ? 'rgba(255, 42, 109, 0.14)' : 'rgba(0, 240, 255, 0.1)',
+                  color: sessionMode === 'wrong' ? '#ff2a6d' : '#00f0ff',
+                }}
+              >
+                {sessionMode === 'wrong' ? 'WRONG PURGE // 2077' : 'NEURAL DRILL // 2077'}
+              </span>
+            )}
+            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+              {sessionTitle}
+            </span>
+            <span className="font-mono-code" style={{ color: 'var(--text-secondary)' }}>
+              已答 {submittedCount}/{sessionQuestions.length}
+            </span>
+            <span className="font-mono-code" style={{ color: accPct >= 70 ? 'var(--success)' : submittedCount > 0 ? 'var(--hard)' : 'var(--text-muted)' }}>
+              正确率 {submittedCount > 0 ? `${accPct}%` : '--'}
+            </span>
+            {(isCyber || sessionCombo > 0) && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 font-mono-code text-[10px] font-bold tracking-wider ${
+                  sessionCombo >= 3
+                    ? 'cyber-combo-overdrive'
+                    : isCyber
+                      ? 'cyber-combo-badge'
+                      : 'border'
+                }`}
+                style={
+                  !isCyber
+                    ? {
+                        borderColor: 'var(--accent)',
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                      }
+                    : undefined
+                }
+              >
+                {sessionCombo >= 3 && <Flame size={11} />}
+                {sessionCombo >= 3 ? `OVERDRIVE ×${sessionCombo}` : `COMBO ×${sessionCombo}`}
+              </span>
+            )}
+            <span
+              className="inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium"
+              style={{
+                borderColor: 'var(--success)',
+                background: 'var(--success-soft)',
+                color: 'var(--success)',
+              }}
+              title="每答一题都会自动写入本地历史记录，除非你手动删除历史"
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--success)' }} />
+              自动保存历史
+            </span>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              clearAutoNextTimer();
-              const next = !settings.fastPracticeMode;
-              updateSettings({ fastPracticeMode: next });
-              notify(
-                next ? '已开启快刷模式：单选/判断点选即判分' : '已关闭快刷模式',
-                'info',
-              );
-            }}
-            className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors"
-            style={{
-              borderColor: settings.fastPracticeMode ? 'var(--accent)' : 'var(--border)',
-              background: settings.fastPracticeMode ? 'var(--accent-soft)' : 'transparent',
-              color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-secondary)',
-            }}
-            title="开启后单选/判断按下答案即刻判分，无需点击确认"
-          >
-            <Zap size={12} /> 快刷
-          </button>
-          {settings.fastPracticeMode && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleCyberHud}
+              className={`db-btn-ghost flex items-center gap-1 px-2.5 py-1 font-mono-code text-[11px] font-semibold ${
+                isCyber ? 'cyber-hud-toggle-on' : ''
+              }`}
+              title="一键切换赛博朋克刷题 HUD / 莱茵实验室界面"
+            >
+              <Cpu size={12} /> CYBER
+            </button>
             <button
               type="button"
               onClick={() => {
                 clearAutoNextTimer();
-                const next = !settings.fastAutoNextOnCorrect;
-                updateSettings({ fastAutoNextOnCorrect: next });
+                const next = !settings.fastPracticeMode;
+                updateSettings({ fastPracticeMode: next });
+                notify(
+                  next ? '已开启快刷模式：单选/判断点选即判分' : '已关闭快刷模式',
+                  'info',
+                );
               }}
-              className="rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+              className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors"
               style={{
-                borderColor: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--border)',
-                background: settings.fastAutoNextOnCorrect ? 'var(--success-soft)' : 'transparent',
-                color: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--text-muted)',
+                borderColor: settings.fastPracticeMode ? 'var(--accent)' : 'var(--border)',
+                background: settings.fastPracticeMode ? 'var(--accent-soft)' : 'transparent',
+                color: settings.fastPracticeMode ? 'var(--accent)' : 'var(--text-secondary)',
               }}
-              title="答对后 0.45 秒自动跳下一题，答错停留看解析"
+              title="开启后单选/判断按下答案即刻判分，无需点击确认"
             >
-              {settings.fastAutoNextOnCorrect ? '答对自动跳题' : '手动切题'}
+              <Zap size={12} /> 快刷
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              clearAutoNextTimer();
-              const nextSessionId = generateId('rec');
-              const now = Date.now();
-              sessionIdRef.current = nextSessionId;
-              snapshotsRef.current = {};
-              startedAtRef.current = now;
-              questionStartRef.current = now;
-              setSnapshots({});
-              setIndex(0);
-              saveActivePracticeSession({
-                version: 1,
-                sessionId: nextSessionId,
-                title: sessionTitle,
-                mode: sessionMode,
-                queueIds,
-                index: 0,
-                snapshots: {},
-                startedAt: now,
-                updatedAt: now,
-                paused: false,
-              });
-              notify('已开启新一轮作答（既往历史记录仍已保留）', 'info');
-            }}
-            className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
-            title="开启新一轮重新作答，不会删除已保存的历史记录"
-          >
-            <RotateCcw size={13} /> 重置本轮
-          </button>
-          <button
-            type="button"
-            onClick={handleFinishSession}
-            className="db-btn-primary flex items-center gap-1 px-3 py-1 text-xs"
-          >
-            <CheckCircle2 size={13} /> 完成 / 切换范围
-          </button>
+            {settings.fastPracticeMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearAutoNextTimer();
+                  const next = !settings.fastAutoNextOnCorrect;
+                  updateSettings({ fastAutoNextOnCorrect: next });
+                }}
+                className="rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+                style={{
+                  borderColor: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--border)',
+                  background: settings.fastAutoNextOnCorrect ? 'var(--success-soft)' : 'transparent',
+                  color: settings.fastAutoNextOnCorrect ? 'var(--success)' : 'var(--text-muted)',
+                }}
+                title="答对后 0.45 秒自动跳下一题，答错停留看解析"
+              >
+                {settings.fastAutoNextOnCorrect ? '答对自动跳题' : '手动切题'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearAutoNextTimer();
+                const nextSessionId = generateId('rec');
+                const now = Date.now();
+                sessionIdRef.current = nextSessionId;
+                snapshotsRef.current = {};
+                startedAtRef.current = now;
+                questionStartRef.current = now;
+                setSnapshots({});
+                setIndex(0);
+                setSessionCombo(0);
+                setBestCombo(0);
+                saveActivePracticeSession({
+                  version: 1,
+                  sessionId: nextSessionId,
+                  title: sessionTitle,
+                  mode: sessionMode,
+                  queueIds,
+                  index: 0,
+                  snapshots: {},
+                  startedAt: now,
+                  updatedAt: now,
+                  paused: false,
+                });
+                notify('已开启新一轮作答（既往历史记录仍已保留）', 'info');
+              }}
+              className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
+              title="开启新一轮重新作答，不会删除已保存的历史记录"
+            >
+              <RotateCcw size={13} /> 重置本轮
+            </button>
+            <button
+              type="button"
+              onClick={handleFinishSession}
+              className="db-btn-primary flex items-center gap-1 px-3 py-1 text-xs"
+            >
+              <CheckCircle2 size={13} /> 完成 / 切换范围
+            </button>
+          </div>
         </div>
+        {isCyber && (
+          <div className="cyber-progress-track h-[3px]">
+            <div className="cyber-progress-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+        )}
       </div>
 
       {/* Completion Banner */}
@@ -1002,10 +1109,12 @@ export const PracticePage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <CheckCircle2 size={15} style={{ color: 'var(--success)' }} />
             <span className="font-semibold" style={{ color: 'var(--success)' }}>
-              本轮全部 {sessionQuestions.length} 题已完成
+              {isCyber
+                ? `MISSION COMPLETE // 本轮全部 ${sessionQuestions.length} 题已完成`
+                : `本轮全部 ${sessionQuestions.length} 题已完成`}
             </span>
             <span className="font-mono-code" style={{ color: 'var(--text-primary)' }}>
-              答对 {correctCount} 题 · 正确率 {accPct}%
+              答对 {correctCount} 题 · 正确率 {accPct}%{bestCombo >= 2 ? ` · 最高连击 ×${bestCombo}` : ''}
             </span>
             <span style={{ color: 'var(--text-secondary)' }}>（既往记录已自动永久保存）</span>
           </div>
@@ -1045,6 +1154,7 @@ export const PracticePage: React.FC = () => {
             fastMode={settings.fastPracticeMode}
             isHistoricalTrace={currentSnap.fromHistory}
             onRedoQuestion={handleRedoCurrentQuestion}
+            cyberMode={isCyber}
             noteExpanded={noteExpanded}
             onToggleNote={() => setNoteExpanded((v) => !v)}
             onSelectOption={handleSelectOption}
@@ -1092,6 +1202,7 @@ export const PracticePage: React.FC = () => {
               items={sheetItems}
               currentIndex={index}
               onJump={handleJump}
+              cyberMode={isCyber}
               subtitle={`${submittedCount}/${sessionQuestions.length}`}
             />
           </div>

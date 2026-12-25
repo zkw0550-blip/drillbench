@@ -23,6 +23,7 @@ interface AnswerSheetProps {
   subtitle?: string;
   showLegend?: boolean;
   isExam?: boolean;
+  cyberMode?: boolean;
   footer?: React.ReactNode;
 }
 
@@ -34,18 +35,36 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
   subtitle,
   showLegend = true,
   isExam = false,
+  cyberMode = false,
   footer,
 }) => {
+  const doneCount = items.filter((it) => it.state !== 'unanswered').length;
+  const donePct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+
   return (
-    <aside className="db-card flex flex-col p-4">
+    <aside className="db-card flex flex-col overflow-hidden p-4">
+      {cyberMode && <div className="cyber-card-topbar -mx-4 -mt-4 mb-3" />}
       <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold">{title}</span>
+        <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+          {cyberMode && (
+            <span className="rhine-micro" style={{ color: '#00f0ff' }}>
+              MATRIX //
+            </span>
+          )}
+          {title}
+        </span>
         {subtitle && (
           <span className="font-mono-code text-xs" style={{ color: 'var(--text-secondary)' }}>
             {subtitle}
           </span>
         )}
       </div>
+
+      {cyberMode && (
+        <div className="cyber-progress-track mb-3 h-[3px]">
+          <div className="cyber-progress-fill" style={{ width: `${donePct}%` }} />
+        </div>
+      )}
 
       <div className="grid max-h-[56vh] grid-cols-5 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-6 lg:grid-cols-5">
         {items.map((item, idx) => {
@@ -78,13 +97,15 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
               type="button"
               onClick={() => onJump(idx)}
               className={cn(
-                'relative flex h-9 items-center justify-center rounded-md border font-mono-code text-xs font-semibold transition-transform hover:scale-105',
+                'relative flex h-9 items-center justify-center border font-mono-code text-xs font-semibold transition-transform hover:scale-105',
+                cyberMode ? 'cyber-cell rounded-[2px]' : 'rounded-md',
+                cyberMode && isCurrent && 'cyber-cell-current',
               )}
               style={{
                 background: bg,
                 color,
                 borderColor: isCurrent ? 'var(--accent)' : border,
-                boxShadow: isCurrent ? '0 0 0 2px var(--accent-soft)' : undefined,
+                boxShadow: !cyberMode && isCurrent ? '0 0 0 2px var(--accent-soft)' : undefined,
               }}
             >
               {idx + 1}

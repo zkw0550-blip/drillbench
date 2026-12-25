@@ -51,6 +51,7 @@ export interface QuestionCardProps {
   fastMode?: boolean;
   isHistoricalTrace?: boolean;
   onRedoQuestion?: () => void;
+  cyberMode?: boolean;
   extraFooter?: React.ReactNode;
 }
 
@@ -83,6 +84,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   fastMode = false,
   isHistoricalTrace = false,
   onRedoQuestion,
+  cyberMode = false,
   extraFooter,
 }) => {
   const [localNoteOpen, setLocalNoteOpen] = useState(false);
@@ -108,14 +110,26 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   return (
     <div className="db-card flex flex-col overflow-hidden">
+      {cyberMode && <div className="cyber-card-topbar" />}
       {/* Header Meta */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono-code text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-            <span className="rhine-micro mr-1" style={{ color: 'var(--text-muted)' }}>SPECIMEN //</span>
+          <span className="inline-flex items-center font-mono-code text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+            {cyberMode && (
+              <span
+                className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full"
+                style={{ background: '#00f0ff', boxShadow: '0 0 8px #00f0ff' }}
+              />
+            )}
+            <span
+              className="rhine-micro mr-1"
+              style={{ color: cyberMode ? '#00f0ff' : 'var(--text-muted)' }}
+            >
+              {cyberMode ? 'NODE //' : 'SPECIMEN //'}
+            </span>
             {index + 1} / {total}
           </span>
           <TypeBadge type={question.type} />
@@ -136,7 +150,10 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             <button
               type="button"
               onClick={onAskGemini}
-              className="flex h-8 items-center gap-1 rounded-[3px] border px-2 text-xs font-medium transition-colors hover:opacity-90"
+              className={cn(
+                'flex h-8 items-center gap-1 rounded-[3px] border px-2 text-xs font-medium transition-colors hover:opacity-90',
+                cyberMode && 'cyber-ai-btn',
+              )}
               style={{
                 borderColor: 'var(--info)',
                 background: 'var(--info-soft)',
@@ -224,7 +241,10 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       {/* Body */}
       <div className="space-y-5 p-4 sm:p-6">
         {/* Stem */}
-        <div className="text-[15px] leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+        <div
+          className={cn('text-[15px] leading-relaxed', cyberMode && 'cyber-stem-box text-[15.5px]')}
+          style={{ color: 'var(--text-primary)' }}
+        >
           <RichContent content={question.stem} />
         </div>
 
@@ -261,7 +281,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   borderColor = 'var(--success)';
                   background = 'var(--success-soft)';
                   keyBg = 'var(--success)';
-                  keyColor = '#ffffff';
+                  keyColor = cyberMode ? '#050811' : '#ffffff';
                   keyBorder = 'var(--success)';
                 } else if (isSelected && !isCorrectOpt) {
                   borderColor = 'var(--hard)';
@@ -289,11 +309,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   className={cn(
                     'flex min-h-[46px] w-full items-start gap-3 rounded-[3px] border px-3.5 py-3 text-left transition-all',
                     clickable && 'cursor-pointer hover:border-[var(--accent)]',
+                    cyberMode && 'cyber-option',
+                    cyberMode && showResult && isCorrectOpt && 'cyber-option-correct',
+                    cyberMode && showResult && isSelected && !isCorrectOpt && 'cyber-option-wrong',
+                    cyberMode && !showResult && isSelected && 'cyber-option-selected',
                   )}
                   style={{ borderColor, background }}
                 >
                   <span
-                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] font-mono-code text-xs font-bold transition-colors"
+                    className={cn(
+                      'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] font-mono-code text-xs font-bold transition-colors',
+                      cyberMode && 'cyber-keycap',
+                    )}
                     style={{
                       background: keyBg,
                       color: keyColor,
@@ -314,7 +341,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     )}
                     {!showResult && mode !== 'recite' && (
                       <span className="hidden text-[10px] font-mono-code sm:inline" style={{ color: 'var(--text-muted)' }}>
-                        {idx + 1}
+                        {cyberMode ? `[${idx + 1}]` : idx + 1}
                       </span>
                     )}
                   </div>
@@ -416,7 +443,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         {/* Result & Explanation Box */}
         {showResult && (
           <div
-            className="space-y-3 rounded-lg border p-4"
+            className={cn('space-y-3 rounded-lg border p-4', cyberMode && 'cyber-result-box')}
             style={{
               borderColor: evalRes
                 ? evalRes.isCorrect
@@ -436,16 +463,24 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   evalRes.isCorrect ? (
                     <>
                       <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />
-                      <span style={{ color: 'var(--success)' }}>回答正确</span>
+                      <span className={cyberMode ? 'font-mono-code tracking-wide' : undefined} style={{ color: 'var(--success)' }}>
+                        {cyberMode ? 'ACCESS GRANTED // 回答正确' : '回答正确'}
+                      </span>
                     </>
                   ) : (
                     <>
                       <XCircle size={18} style={{ color: 'var(--hard)' }} />
-                      <span style={{ color: 'var(--hard)' }}>回答错误（已自动收录错题本与复习队列）</span>
+                      <span className={cyberMode ? 'font-mono-code tracking-wide' : undefined} style={{ color: 'var(--hard)' }}>
+                        {cyberMode
+                          ? 'BREACH DETECTED // 回答错误（已自动收录错题本与复习队列）'
+                          : '回答错误（已自动收录错题本与复习队列）'}
+                      </span>
                     </>
                   )
                 ) : (
-                  <span style={{ color: 'var(--accent)' }}>答案与解析</span>
+                  <span className={cyberMode ? 'font-mono-code tracking-wide' : undefined} style={{ color: 'var(--accent)' }}>
+                    {cyberMode ? 'DECRYPTED // 答案与解析' : '答案与解析'}
+                  </span>
                 )}
                 {autoRemovedHint && (
                   <span
@@ -496,11 +531,20 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
             {question.explanation ? (
               <div
-                className="border-t pt-3 text-sm"
-                style={{ borderColor: 'rgba(148, 163, 184, 0.2)', color: 'var(--text-primary)' }}
+                className={cn(
+                  'border-t pt-3 text-sm',
+                  cyberMode && 'cyber-explanation-panel',
+                )}
+                style={{
+                  borderColor: cyberMode ? 'rgba(0, 240, 255, 0.16)' : 'rgba(148, 163, 184, 0.2)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                <div className="mb-1 text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  解析
+                <div
+                  className={cn('mb-1 text-xs font-semibold', cyberMode && 'rhine-micro')}
+                  style={{ color: cyberMode ? '#00f0ff' : 'var(--text-secondary)' }}
+                >
+                  {cyberMode ? 'ANALYSIS // 解析' : '解析'}
                 </div>
                 <RichContent content={question.explanation} />
               </div>
@@ -593,7 +637,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   type="button"
                   onClick={() => onSaveNote(noteDraft)}
                   className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                  style={{ background: 'var(--info)', color: '#fff' }}
+                  style={{ background: 'var(--info)', color: cyberMode ? '#050811' : '#fff' }}
                 >
                   保存笔记
                 </button>

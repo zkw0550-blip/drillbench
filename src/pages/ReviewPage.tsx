@@ -311,6 +311,7 @@ export const ReviewPage: React.FC = () => {
           index={0}
           total={queueIds.length}
           mode="review"
+          cyberMode={settings.cyberPracticeMode}
           selectedAnswer={selected}
           submitted={submitted}
           revealed={revealed}
