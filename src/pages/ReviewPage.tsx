@@ -4,6 +4,7 @@ import type { SessionItemResult, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import { getSevenDayForecast } from '../lib/srs';
 import { evaluateAnswer } from '../lib/scoring';
+import { emitCyberFx, playCyberSfx } from '../lib/cyberFx';
 import {
   buildReviewSessionRecord,
   clearActiveReviewSession,
@@ -319,10 +320,18 @@ export const ReviewPage: React.FC = () => {
           onSelectOption={(key) => {
             if (submitted || revealed) return;
             if (settings.fastPracticeMode && currentQuestion.type !== 'multiple') {
+              const ok = evaluateAnswer(currentQuestion, [key]).isCorrect;
+              if (settings.cyberPracticeMode) {
+                emitCyberFx({ kind: ok ? 'correct' : 'wrong', combo: ok ? 1 : 0 });
+                if (settings.cyberSoundEnabled) playCyberSfx(ok ? 'correct' : 'wrong', ok ? 1 : 0);
+              }
               setSelected([key]);
               setSubmitted(true);
               setRevealed(true);
               return;
+            }
+            if (settings.cyberPracticeMode && settings.cyberSoundEnabled) {
+              playCyberSfx('select');
             }
             setSelected((prev) =>
               currentQuestion.type === 'multiple'
@@ -333,6 +342,11 @@ export const ReviewPage: React.FC = () => {
             );
           }}
           onSubmit={() => {
+            const ok = evaluateAnswer(currentQuestion, selected).isCorrect;
+            if (settings.cyberPracticeMode) {
+              emitCyberFx({ kind: ok ? 'correct' : 'wrong', combo: ok ? 1 : 0 });
+              if (settings.cyberSoundEnabled) playCyberSfx(ok ? 'correct' : 'wrong', ok ? 1 : 0);
+            }
             setSubmitted(true);
             setRevealed(true);
           }}

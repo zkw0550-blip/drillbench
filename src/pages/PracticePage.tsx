@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Flame, History, Play, RotateCcw, Shuffle, Trash2, Zap } from 'lucide-react';
+import { CheckCircle2, Cpu, Flame, History, Play, RotateCcw, Shuffle, Trash2, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
+import { emitCyberFx, getCyberHeatTier, playCyberSfx } from '../lib/cyberFx';
 import {
   type ActivePracticeSession,
   type AttemptSnapshot,
@@ -59,6 +60,7 @@ export const PracticePage: React.FC = () => {
   const [noteExpanded, setNoteExpanded] = useState(false);
   const [sessionCombo, setSessionCombo] = useState(0);
   const [bestCombo, setBestCombo] = useState(0);
+  const sessionComboRef = useRef<number>(0);
   const sessionIdRef = useRef<string>(generateId('rec'));
   const snapshotsRef = useRef<Record<string, AttemptSnapshot>>({});
   const startedAtRef = useRef<number>(Date.now());
@@ -156,6 +158,7 @@ export const PracticePage: React.FC = () => {
       setNoteExpanded(false);
       setSessionCombo(0);
       setBestCombo(0);
+      sessionComboRef.current = 0;
       setActive(true);
 
       saveActivePracticeSession({
@@ -386,6 +389,24 @@ export const PracticePage: React.FC = () => {
     [queueIds, sessionMode, sessionTitle, index, saveSessionRecord, notify],
   );
 
+  const triggerCyberFeedback = useCallback(
+    (isCorrect: boolean, nextCombo: number, completedAll: boolean) => {
+      if (!settings.cyberPracticeMode) return;
+      const fxKind = completedAll
+        ? 'complete'
+        : isCorrect
+          ? nextCombo >= 3
+            ? 'overdrive'
+            : 'correct'
+          : 'wrong';
+      emitCyberFx({ kind: fxKind, combo: nextCombo });
+      if (settings.cyberSoundEnabled) {
+        playCyberSfx(fxKind, nextCombo);
+      }
+    },
+    [settings.cyberPracticeMode, settings.cyberSoundEnabled],
+  );
+
   const handleSelectOption = useCallback(
     (key: string) => {
       if (!currentQuestion || currentSnap.submitted || currentSnap.revealed) return;
@@ -400,15 +421,16 @@ export const PracticePage: React.FC = () => {
           Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)),
         );
         const res = recordAnswer(currentQuestion.id, [key], { studySeconds: elapsedSec });
-        if (res.isCorrect) {
-          setSessionCombo((prev) => {
-            const next = prev + 1;
-            setBestCombo((best) => Math.max(best, next));
-            return next;
-          });
-        } else {
-          setSessionCombo(0);
-        }
+        const nextCombo = res.isCorrect ? sessionComboRef.current + 1 : 0;
+        sessionComboRef.current = nextCombo;
+        setSessionCombo(nextCombo);
+        if (nextCombo > 0) setBestCombo((best) => Math.max(best, nextCombo));
+        const willComplete =
+          queueIds.length > 0 &&
+          queueIds.every(
+            (id) => id === currentQuestion.id || Boolean(snapshotsRef.current[id]?.submitted),
+          );
+        triggerCyberFeedback(res.isCorrect, nextCombo, willComplete);
         commitAnswerSnapshot(currentQuestion.id, {
           selected: [key],
           submitted: true,
@@ -419,6 +441,10 @@ export const PracticePage: React.FC = () => {
         });
         scheduleAutoNextIfCorrect(res.isCorrect, index);
         return;
+      }
+
+      if (settings.cyberPracticeMode && settings.cyberSoundEnabled) {
+        playCyberSfx('select');
       }
 
       setSnapshots((prev) => {
@@ -441,7 +467,11 @@ export const PracticePage: React.FC = () => {
       currentSnap.submitted,
       currentSnap.revealed,
       settings.fastPracticeMode,
+      settings.cyberPracticeMode,
+      settings.cyberSoundEnabled,
       recordAnswer,
+      queueIds,
+      triggerCyberFeedback,
       commitAnswerSnapshot,
       scheduleAutoNextIfCorrect,
       index,
@@ -452,15 +482,16 @@ export const PracticePage: React.FC = () => {
     if (!currentQuestion || currentSnap.submitted || currentSnap.selected.length === 0) return;
     const elapsedSec = Math.max(1, Math.min(300, Math.round((Date.now() - questionStartRef.current) / 1000)));
     const res = recordAnswer(currentQuestion.id, currentSnap.selected, { studySeconds: elapsedSec });
-    if (res.isCorrect) {
-      setSessionCombo((prev) => {
-        const next = prev + 1;
-        setBestCombo((best) => Math.max(best, next));
-        return next;
-      });
-    } else {
-      setSessionCombo(0);
-    }
+    const nextCombo = res.isCorrect ? sessionComboRef.current + 1 : 0;
+    sessionComboRef.current = nextCombo;
+    setSessionCombo(nextCombo);
+    if (nextCombo > 0) setBestCombo((best) => Math.max(best, nextCombo));
+    const willComplete =
+      queueIds.length > 0 &&
+      queueIds.every(
+        (id) => id === currentQuestion.id || Boolean(snapshotsRef.current[id]?.submitted),
+      );
+    triggerCyberFeedback(res.isCorrect, nextCombo, willComplete);
     commitAnswerSnapshot(currentQuestion.id, {
       ...currentSnap,
       submitted: true,
@@ -474,6 +505,8 @@ export const PracticePage: React.FC = () => {
     currentQuestion,
     currentSnap,
     recordAnswer,
+    queueIds,
+    triggerCyberFeedback,
     commitAnswerSnapshot,
     scheduleAutoNextIfCorrect,
     index,
@@ -511,6 +544,7 @@ export const PracticePage: React.FC = () => {
     setNoteExpanded(false);
     setSessionCombo(0);
     setBestCombo(0);
+    sessionComboRef.current = 0;
     setPausedDraft(null);
     setActive(true);
     saveActivePracticeSession({
@@ -649,10 +683,17 @@ export const PracticePage: React.FC = () => {
   ]);
 
   const isCyber = settings.cyberPracticeMode;
+  const heatTier = getCyberHeatTier(sessionCombo);
   const handleToggleCyberHud = () => {
     const next = !settings.cyberPracticeMode;
     updateSettings({ cyberPracticeMode: next });
     notify(next ? '已切换至赛博朋克刷题 HUD' : '已切换回莱茵实验室刷题界面', 'info');
+  };
+  const handleToggleCyberSfx = () => {
+    const next = !settings.cyberSoundEnabled;
+    updateSettings({ cyberSoundEnabled: next });
+    if (next) playCyberSfx('select');
+    notify(next ? '赛博朋克合成音效已开启' : '赛博朋克合成音效已静音', 'info');
   };
 
   if (!active) {
@@ -664,7 +705,7 @@ export const PracticePage: React.FC = () => {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             {isCyber && (
-              <div className="rhine-micro mb-1" style={{ color: '#00f0ff' }}>
+              <div className="rhine-micro cyber-glitch-text mb-1" style={{ color: '#00f0ff' }}>
                 NIGHT CITY // NEURAL DRILL BRIEFING
               </div>
             )}
@@ -673,17 +714,32 @@ export const PracticePage: React.FC = () => {
               选择练习范围后进入高密度沉浸刷题工作区，所有作答记录自动永久保存，除非手动删除历史
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleToggleCyberHud}
-            className={`db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 font-mono-code text-[11px] font-semibold ${
-              isCyber ? 'cyber-hud-toggle-on' : ''
-            }`}
-            title="一键切换赛博朋克刷题 HUD / 莱茵实验室界面"
-          >
-            <Cpu size={13} />
-            {isCyber ? 'CYBER HUD: ON' : '赛博 HUD'}
-          </button>
+          <div className="flex items-center gap-2">
+            {isCyber && (
+              <button
+                type="button"
+                onClick={handleToggleCyberSfx}
+                className={`db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 font-mono-code text-[11px] font-semibold ${
+                  settings.cyberSoundEnabled ? 'cyber-hud-toggle-on' : ''
+                }`}
+                title="开关赛博朋克合成音效"
+              >
+                {settings.cyberSoundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                SFX
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleCyberHud}
+              className={`db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 font-mono-code text-[11px] font-semibold ${
+                isCyber ? 'cyber-hud-toggle-on' : ''
+              }`}
+              title="一键切换赛博朋克刷题 HUD / 莱茵实验室界面"
+            >
+              <Cpu size={13} />
+              {isCyber ? 'CYBER HUD: ON' : '赛博 HUD'}
+            </button>
+          </div>
         </div>
 
         {pausedDraft && (
@@ -936,7 +992,7 @@ export const PracticePage: React.FC = () => {
   const allCompleted = sessionQuestions.length > 0 && submittedCount === sessionQuestions.length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-cyber-heat={isCyber ? heatTier : undefined}>
       {/* Top Session Bar */}
       <div className="db-card overflow-hidden p-0">
         {isCyber && <div className="cyber-hazard-strip" />}
@@ -944,9 +1000,9 @@ export const PracticePage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3 text-xs">
             {isCyber && (
               <span
-                className="rhine-micro rounded-[2px] border px-1.5 py-0.5 text-[9px]"
+                className="rhine-micro cyber-glitch-text rounded-[2px] border px-1.5 py-0.5 text-[9px]"
                 style={{
-                  borderColor: sessionMode === 'wrong' ? 'rgba(255, 42, 109, 0.55)' : 'rgba(0, 240, 255, 0.5)',
+                  borderColor: sessionMode === 'wrong' ? 'rgba(255, 42, 109, 0.55)' : 'rgba(0, 240, 255, 0.55)',
                   background: sessionMode === 'wrong' ? 'rgba(255, 42, 109, 0.14)' : 'rgba(0, 240, 255, 0.1)',
                   color: sessionMode === 'wrong' ? '#ff2a6d' : '#00f0ff',
                 }}
@@ -964,27 +1020,63 @@ export const PracticePage: React.FC = () => {
               正确率 {submittedCount > 0 ? `${accPct}%` : '--'}
             </span>
             {(isCyber || sessionCombo > 0) && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 font-mono-code text-[10px] font-bold tracking-wider ${
-                  sessionCombo >= 3
-                    ? 'cyber-combo-overdrive'
-                    : isCyber
-                      ? 'cyber-combo-badge'
-                      : 'border'
-                }`}
-                style={
-                  !isCyber
-                    ? {
-                        borderColor: 'var(--accent)',
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent)',
-                      }
-                    : undefined
-                }
-              >
-                {sessionCombo >= 3 && <Flame size={11} />}
-                {sessionCombo >= 3 ? `OVERDRIVE ×${sessionCombo}` : `COMBO ×${sessionCombo}`}
-              </span>
+              <div className="inline-flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 font-mono-code text-[10px] font-bold tracking-wider ${
+                    sessionCombo >= 3
+                      ? 'cyber-combo-overdrive cyber-glitch-text'
+                      : isCyber
+                        ? 'cyber-combo-badge'
+                        : 'border'
+                  }`}
+                  style={
+                    !isCyber
+                      ? {
+                          borderColor: 'var(--accent)',
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                        }
+                      : undefined
+                  }
+                >
+                  {sessionCombo >= 3 && <Flame size={11} />}
+                  {sessionCombo >= 8
+                    ? `CYBERPSYCHO ×${sessionCombo}`
+                    : sessionCombo >= 3
+                      ? `OVERDRIVE ×${sessionCombo}`
+                      : `COMBO ×${sessionCombo}`}
+                </span>
+                {isCyber && (
+                  <span className="hidden items-center gap-1 sm:inline-flex" aria-hidden="true">
+                    {[1, 2, 3, 4, 5].map((level) => {
+                      const lit =
+                        sessionCombo >= 8
+                          ? true
+                          : level <= Math.min(5, sessionCombo);
+                      const cellColor =
+                        level >= 5 || sessionCombo >= 8
+                          ? '#ff2a6d'
+                          : level >= 3
+                            ? '#fcee0a'
+                            : '#00f0ff';
+                      return (
+                        <span
+                          key={level}
+                          className={`cyber-heat-cell ${lit ? 'cyber-heat-cell-lit' : ''}`}
+                          style={
+                            lit
+                              ? {
+                                  background: cellColor,
+                                  boxShadow: `0 0 8px ${cellColor}`,
+                                }
+                              : undefined
+                          }
+                        />
+                      );
+                    })}
+                  </span>
+                )}
+              </div>
             )}
             <span
               className="inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium"
@@ -1001,6 +1093,19 @@ export const PracticePage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isCyber && (
+              <button
+                type="button"
+                onClick={handleToggleCyberSfx}
+                className={`db-btn-ghost flex items-center gap-1 px-2 py-1 font-mono-code text-[11px] font-semibold ${
+                  settings.cyberSoundEnabled ? 'cyber-hud-toggle-on' : ''
+                }`}
+                title="开关赛博朋克合成音效"
+              >
+                {settings.cyberSoundEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                SFX
+              </button>
+            )}
             <button
               type="button"
               onClick={handleToggleCyberHud}
@@ -1065,6 +1170,7 @@ export const PracticePage: React.FC = () => {
                 setIndex(0);
                 setSessionCombo(0);
                 setBestCombo(0);
+                sessionComboRef.current = 0;
                 saveActivePracticeSession({
                   version: 1,
                   sessionId: nextSessionId,

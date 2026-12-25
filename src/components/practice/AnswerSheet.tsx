@@ -47,17 +47,27 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
           {cyberMode && (
-            <span className="rhine-micro" style={{ color: '#00f0ff' }}>
+            <span className="rhine-micro cyber-glitch-text" style={{ color: '#00f0ff' }}>
               MATRIX //
             </span>
           )}
           {title}
         </span>
-        {subtitle && (
-          <span className="font-mono-code text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {subtitle}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {cyberMode && (
+            <span
+              className="font-mono-code text-[10px] font-bold"
+              style={{ color: '#00f0ff' }}
+            >
+              SYNC {donePct}%
+            </span>
+          )}
+          {subtitle && (
+            <span className="font-mono-code text-xs" style={{ color: 'var(--text-secondary)' }}>
+              {subtitle}
+            </span>
+          )}
+        </div>
       </div>
 
       {cyberMode && (

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../../store/AppContext';
+import { CyberMatrixStage } from './CyberMatrixStage';
 
 const ISO_WAVE_PATHS = Array.from({ length: 16 }, (_, i) => {
   const y0 = 80 + i * 42;
@@ -15,14 +16,6 @@ const HORIZON_RAYS = Array.from({ length: 15 }, (_, i) => {
 
 const HORIZON_LATITUDES = [42, 46, 51, 57, 65, 74, 85, 98];
 
-const CYBER_HORIZON_RAYS = Array.from({ length: 17 }, (_, i) => {
-  const topX = 720 + (i - 8) * 32;
-  const bottomX = 720 + (i - 8) * 210;
-  return { x1: topX, x2: bottomX, magenta: Math.abs(i - 8) >= 6 };
-});
-
-const CYBER_HORIZON_LATITUDES = [598, 622, 654, 694, 744, 804, 872];
-
 export const RhineBackdrop: React.FC = () => {
   const { settings, activeView } = useApp();
   const { bgPattern, showWatermark, showAmbientGlow } = settings;
@@ -36,109 +29,10 @@ export const RhineBackdrop: React.FC = () => {
 
   if (cyberActive) {
     return (
-      <div
-        className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
-        style={{ background: '#050811' }}
-        aria-hidden="true"
-      >
-        {/* Dual-tone Night City ambient neon glow */}
-        {showAmbientGlow && (
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(circle at 12% 16%, rgba(0, 240, 255, 0.11) 0%, transparent 46%), radial-gradient(circle at 88% 84%, rgba(255, 42, 109, 0.1) 0%, transparent 48%), radial-gradient(ellipse 60% 35% at 50% 6%, rgba(252, 238, 10, 0.045) 0%, transparent 70%)',
-            }}
-          />
-        )}
-
-        {/* Fine tactical grid */}
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, rgba(0, 240, 255, 0.042) 1px, transparent 1px), linear-gradient(to bottom, rgba(0, 240, 255, 0.042) 1px, transparent 1px)',
-            backgroundSize: '36px 36px',
-          }}
-        />
-
-        {/* Lower perspective synthwave horizon grid */}
-        <svg
-          className="h-full w-full opacity-15"
-          viewBox="0 0 1440 900"
-          preserveAspectRatio="xMidYMax slice"
-          fill="none"
-        >
-          <line x1="0" y1="580" x2="1440" y2="580" stroke="#00f0ff" strokeWidth="1.2" />
-          {CYBER_HORIZON_RAYS.map((ray, idx) => (
-            <line
-              key={`cray-${idx}`}
-              x1={ray.x1}
-              y1="580"
-              x2={ray.x2}
-              y2="900"
-              stroke={ray.magenta ? '#ff2a6d' : '#00f0ff'}
-              strokeWidth="1"
-            />
-          ))}
-          {CYBER_HORIZON_LATITUDES.map((y, idx) => (
-            <line
-              key={`clat-${idx}`}
-              x1="0"
-              y1={y}
-              x2="1440"
-              y2={y}
-              stroke="#00f0ff"
-              strokeWidth={idx % 2 === 0 ? 1 : 0.7}
-            />
-          ))}
-        </svg>
-
-        {/* Ultra-subtle CRT scanline overlay */}
-        <div
-          className="absolute inset-0"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0, 240, 255, 0.022) 3px, rgba(0, 240, 255, 0.022) 4px)',
-          }}
-        />
-
-        {/* Corner HUD micro-reticles */}
-        <div
-          className="rhine-micro absolute top-[72px] left-5 hidden items-center gap-1.5 text-[9px] md:flex"
-          style={{ color: 'rgba(0, 240, 255, 0.55)' }}
-        >
-          <span className="h-1.5 w-1.5 bg-[#00f0ff]" />
-          SEC-77 // NEURAL DRILL
-        </div>
-        <div
-          className="rhine-micro absolute top-[72px] right-5 hidden items-center gap-1.5 text-[9px] md:flex"
-          style={{ color: 'rgba(252, 238, 10, 0.55)' }}
-        >
-          SYNC // 2077.4
-          <span className="h-1.5 w-1.5 bg-[#fcee0a]" />
-        </div>
-
-        {/* Ghost bottom watermark */}
-        {showWatermark && (
-          <div
-            className="absolute right-0 bottom-5 left-0 flex justify-center overflow-hidden"
-            style={{ opacity: 0.045 }}
-          >
-            <span
-              className="font-mono-code font-bold whitespace-nowrap uppercase"
-              style={{
-                fontSize: 'clamp(44px, 11vw, 152px)',
-                letterSpacing: '0.24em',
-                color: '#00f0ff',
-                lineHeight: 0.85,
-              }}
-            >
-              NIGHT DRILL
-            </span>
-          </div>
-        )}
-      </div>
+      <CyberMatrixStage
+        showAmbientGlow={showAmbientGlow}
+        showWatermark={showWatermark}
+      />
     );
   }
 

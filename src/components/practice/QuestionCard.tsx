@@ -18,6 +18,7 @@ import {
 import type { Question, QuestionProgress, SRSRating } from '../../types';
 import { previewIntervals } from '../../lib/srs';
 import { evaluateAnswer } from '../../lib/scoring';
+import { questionHexTag } from '../../lib/cyberFx';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
 import { RichContent } from '../common/RichContent';
@@ -131,6 +132,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               {cyberMode ? 'NODE //' : 'SPECIMEN //'}
             </span>
             {index + 1} / {total}
+            {cyberMode && (
+              <span
+                className="ml-2 rounded-[2px] border px-1.5 py-0.5 font-mono-code text-[9px] tracking-wider"
+                style={{
+                  borderColor: 'rgba(0, 240, 255, 0.28)',
+                  background: 'rgba(0, 240, 255, 0.06)',
+                  color: 'rgba(0, 240, 255, 0.78)',
+                }}
+              >
+                {questionHexTag(question.id)}
+              </span>
+            )}
           </span>
           <TypeBadge type={question.type} />
           <DifficultyBadge difficulty={question.difficulty} />
@@ -356,14 +369,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             {fastMode && question.type !== 'multiple' ? (
               <span
-                className="inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-2 text-xs font-semibold"
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-2 text-xs font-semibold',
+                  cyberMode && 'cyber-hyper-armed font-mono-code tracking-wider',
+                )}
                 style={{
                   borderColor: 'var(--accent)',
                   background: 'var(--accent-soft)',
                   color: 'var(--accent)',
                 }}
               >
-                <Zap size={13} /> 快刷模式：点选答案即刻判分
+                <Zap size={13} />
+                {cyberMode ? 'HYPER-DRILL ARMED // 点选即刻判分' : '快刷模式：点选答案即刻判分'}
               </span>
             ) : (
               <button
@@ -463,14 +480,20 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   evalRes.isCorrect ? (
                     <>
                       <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />
-                      <span className={cyberMode ? 'font-mono-code tracking-wide' : undefined} style={{ color: 'var(--success)' }}>
+                      <span
+                        className={cyberMode ? 'cyber-glitch-text font-mono-code tracking-wide' : undefined}
+                        style={{ color: 'var(--success)' }}
+                      >
                         {cyberMode ? 'ACCESS GRANTED // 回答正确' : '回答正确'}
                       </span>
                     </>
                   ) : (
                     <>
                       <XCircle size={18} style={{ color: 'var(--hard)' }} />
-                      <span className={cyberMode ? 'font-mono-code tracking-wide' : undefined} style={{ color: 'var(--hard)' }}>
+                      <span
+                        className={cyberMode ? 'cyber-glitch-text font-mono-code tracking-wide' : undefined}
+                        style={{ color: 'var(--hard)' }}
+                      >
                         {cyberMode
                           ? 'BREACH DETECTED // 回答错误（已自动收录错题本与复习队列）'
                           : '回答错误（已自动收录错题本与复习队列）'}
@@ -679,7 +702,17 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           <ChevronLeft size={14} /> 上一题
         </button>
 
-        <div className="flex flex-wrap items-center gap-2">{extraFooter}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {extraFooter ??
+            (cyberMode ? (
+              <span
+                className="rhine-micro hidden text-[9px] sm:inline"
+                style={{ color: 'rgba(0, 240, 255, 0.5)' }}
+              >
+                LINK: STABLE // {questionHexTag(question.id)}
+              </span>
+            ) : null)}
+        </div>
 
         <button
           type="button"

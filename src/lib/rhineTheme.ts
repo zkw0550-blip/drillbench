@@ -68,6 +68,7 @@ export const DEFAULT_RHINE_APPEARANCE = {
   showWatermark: true,
   showAmbientGlow: true,
   cyberPracticeMode: true,
+  cyberSoundEnabled: true,
   bootSplashMode: 'session' as BootSplashMode,
   bootSplashStyle: 'mobius' as BootSplashStyle,
   bootSoundEnabled: false,
@@ -106,6 +107,7 @@ export function normalizeThemeSettings(
   | 'showWatermark'
   | 'showAmbientGlow'
   | 'cyberPracticeMode'
+  | 'cyberSoundEnabled'
   | 'bootSplashMode'
   | 'bootSplashStyle'
   | 'bootSoundEnabled'
@@ -132,6 +134,10 @@ export function normalizeThemeSettings(
       typeof parsed.cyberPracticeMode === 'boolean'
         ? parsed.cyberPracticeMode
         : DEFAULT_RHINE_APPEARANCE.cyberPracticeMode,
+    cyberSoundEnabled:
+      typeof parsed.cyberSoundEnabled === 'boolean'
+        ? parsed.cyberSoundEnabled
+        : DEFAULT_RHINE_APPEARANCE.cyberSoundEnabled,
     bootSplashMode: isValidBootSplashMode(parsed.bootSplashMode)
       ? parsed.bootSplashMode
       : DEFAULT_RHINE_APPEARANCE.bootSplashMode,
@@ -199,6 +205,7 @@ export function resetAppearancePatch(): Partial<AppSettings> {
     showWatermark: DEFAULT_RHINE_APPEARANCE.showWatermark,
     showAmbientGlow: DEFAULT_RHINE_APPEARANCE.showAmbientGlow,
     cyberPracticeMode: DEFAULT_RHINE_APPEARANCE.cyberPracticeMode,
+    cyberSoundEnabled: DEFAULT_RHINE_APPEARANCE.cyberSoundEnabled,
     bootSplashMode: DEFAULT_RHINE_APPEARANCE.bootSplashMode,
     bootSplashStyle: DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
     bootSoundEnabled: DEFAULT_RHINE_APPEARANCE.bootSoundEnabled,

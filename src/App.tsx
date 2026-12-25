@@ -12,6 +12,7 @@ import { SyncModal } from './components/common/SyncModal';
 import { RhineBackdrop } from './components/theme/RhineBackdrop';
 import { RhineBootSplash } from './components/theme/RhineBootSplash';
 import { RhineThemeConsole } from './components/theme/RhineThemeConsole';
+import { CyberOverdriveOverlay } from './components/practice/CyberOverdriveOverlay';
 import { DashboardPage } from './pages/DashboardPage';
 import { BankPage } from './pages/BankPage';
 import { PracticePage } from './pages/PracticePage';
@@ -66,6 +67,7 @@ export const App: React.FC = () => {
       }}
     >
       <RhineBackdrop />
+      {cyberActive && <CyberOverdriveOverlay />}
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopNav />

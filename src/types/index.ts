@@ -97,6 +97,7 @@ export interface AppSettings {
   showWatermark: boolean;
   showAmbientGlow: boolean;
   cyberPracticeMode: boolean;
+  cyberSoundEnabled: boolean;
   bootSplashMode: BootSplashMode;
   bootSplashStyle: BootSplashStyle;
   bootSoundEnabled: boolean;

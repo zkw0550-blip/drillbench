@@ -199,6 +199,15 @@ export const RhineThemeConsole: React.FC = () => {
                   className="h-3.5 w-3.5 accent-[var(--accent)]"
                 />
               </label>
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span style={{ color: 'var(--text-secondary)' }}>赛博朋克合成音效（连击升调 / 过载 / 报错）</span>
+                <input
+                  type="checkbox"
+                  checked={settings.cyberSoundEnabled}
+                  onChange={(e) => updateSettings({ cyberSoundEnabled: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-[var(--accent)]"
+                />
+              </label>
             </div>
           </section>
 
