@@ -12,9 +12,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Difficulty, ParsedQuestionDraft, QuestionType } from '../../types';
-import { useApp } from '../../store/AppContext';
+import { useBank, useUI } from '../../store/AppContext';
 import { parseQuestionFile, parseQuestionsFromText } from '../../lib/parsers';
-import { downloadTemplate } from '../../lib/parsers/structuredParser';
 import {
   planQuestionImport,
   type ImportDuplicateStrategy,
@@ -53,7 +52,8 @@ function recomputeWarnings(draft: ParsedQuestionDraft): string[] {
 }
 
 export const ImportModal: React.FC = () => {
-  const { importOpen, setImportOpen, questions, addQuestions, notify } = useApp();
+  const { importOpen, setImportOpen, notify } = useUI();
+  const { questions, addQuestions } = useBank();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [dragging, setDragging] = useState(false);
@@ -435,16 +435,16 @@ export const ImportModal: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
                 <Download size={14} />
                 <span>下载标准导入模板：</span>
-                <button type="button" onClick={() => downloadTemplate('xlsx')} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
+                <button type="button" onClick={() => { void import('../../lib/parsers/structuredParser').then((m) => m.downloadTemplate('xlsx')); }} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
                   <FileSpreadsheet size={12} /> Excel
                 </button>
-                <button type="button" onClick={() => downloadTemplate('csv')} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
+                <button type="button" onClick={() => { void import('../../lib/parsers/structuredParser').then((m) => m.downloadTemplate('csv')); }} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
                   <FileText size={12} /> CSV
                 </button>
-                <button type="button" onClick={() => downloadTemplate('json')} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
+                <button type="button" onClick={() => { void import('../../lib/parsers/structuredParser').then((m) => m.downloadTemplate('json')); }} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
                   <FileCode2 size={12} /> JSON
                 </button>
-                <button type="button" onClick={() => downloadTemplate('md')} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
+                <button type="button" onClick={() => { void import('../../lib/parsers/structuredParser').then((m) => m.downloadTemplate('md')); }} className="db-btn-ghost flex items-center gap-1 px-2 py-1 text-xs">
                   <FileText size={12} /> Markdown
                 </button>
               </div>

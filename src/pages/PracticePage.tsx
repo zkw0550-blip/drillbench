@@ -8,10 +8,10 @@ import {
   type ActivePracticeSession,
   type AttemptSnapshot,
   buildPracticeSessionRecord,
-  clearActivePracticeSession,
+  clearActivePracticeSessionAsync,
   hydratePracticeSnapshots,
-  loadActivePracticeSession,
-  saveActivePracticeSession,
+  loadActivePracticeSessionAsync,
+  saveActivePracticeSessionAsync,
 } from '../lib/sessionPersistence';
 import { generateId, shuffleArray } from '../lib/utils';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
@@ -31,13 +31,14 @@ export const PracticePage: React.FC = () => {
     toggleBookmark,
     setWrongBookStatus,
     setMistakeReason,
+    confusionPairs,
+    addConfusionPair,
     updateNote,
     openEditQuestionEditor,
     saveSessionRecord,
     setActiveView,
     askGemini,
     geminiContext,
-    reportActiveQuestion,
     updateSettings,
     notify,
   } = useApp();
@@ -88,7 +89,7 @@ export const PracticePage: React.FC = () => {
       persistTimerRef.current = null;
     }
     if (pendingPersistRef.current) {
-      saveActivePracticeSession(pendingPersistRef.current);
+      void saveActivePracticeSessionAsync(pendingPersistRef.current);
       pendingPersistRef.current = null;
     }
   }, []);
@@ -141,22 +142,27 @@ export const PracticePage: React.FC = () => {
     }
     restoredRef.current = true;
     const validIds = new Set(questions.map((q) => q.id));
-    const saved = loadActivePracticeSession(validIds);
-    if (!saved) return;
-    if (saved.paused) {
-      setPausedDraft(saved);
-      return;
-    }
-    sessionIdRef.current = saved.sessionId;
-    snapshotsRef.current = saved.snapshots;
-    startedAtRef.current = saved.startedAt;
-    questionStartRef.current = Date.now();
-    setQueueIds(saved.queueIds);
-    setIndex(saved.index);
-    setSnapshots(saved.snapshots);
-    setSessionTitle(saved.title);
-    setSessionMode(saved.mode);
-    setActive(true);
+    let cancelled = false;
+    void loadActivePracticeSessionAsync(validIds).then((saved) => {
+      if (cancelled || !saved) return;
+      if (saved.paused) {
+        setPausedDraft(saved);
+        return;
+      }
+      sessionIdRef.current = saved.sessionId;
+      snapshotsRef.current = saved.snapshots;
+      startedAtRef.current = saved.startedAt;
+      questionStartRef.current = Date.now();
+      setQueueIds(saved.queueIds);
+      setIndex(saved.index);
+      setSnapshots(saved.snapshots);
+      setSessionTitle(saved.title);
+      setSessionMode(saved.mode);
+      setActive(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [questions, launchIntent]);
 
   const startSessionWithIds = useCallback(
@@ -195,7 +201,7 @@ export const PracticePage: React.FC = () => {
       sessionComboRef.current = 0;
       setActive(true);
 
-      saveActivePracticeSession({
+      void saveActivePracticeSessionAsync({
         version: 1,
         sessionId: nextSessionId,
         title,
@@ -305,29 +311,6 @@ export const PracticePage: React.FC = () => {
   const currentSnap: AttemptSnapshot = currentQuestion
     ? (snapshots[currentQuestion.id] ?? { selected: [], submitted: false, revealed: false })
     : { selected: [], submitted: false, revealed: false };
-
-  // Auto-sync active question to local Antigravity workspace file
-  useEffect(() => {
-    if (!active || !currentQuestion) return;
-    void reportActiveQuestion({
-      question: currentQuestion,
-      mode: sessionMode,
-      userAnswer: currentSnap.selected.length > 0 ? currentSnap.selected : undefined,
-      submitted: currentSnap.submitted,
-      revealed: currentSnap.revealed,
-      includeAnswer: currentSnap.submitted || currentSnap.revealed,
-      defaultPreset: currentSnap.submitted && !currentSnap.isCorrect ? 'mistake' : 'explain',
-    });
-  }, [
-    active,
-    currentQuestion,
-    sessionMode,
-    currentSnap.selected,
-    currentSnap.submitted,
-    currentSnap.revealed,
-    currentSnap.isCorrect,
-    reportActiveQuestion,
-  ]);
 
   const handleJump = useCallback(
     (nextIdx: number) => {
@@ -579,7 +562,7 @@ export const PracticePage: React.FC = () => {
     sessionComboRef.current = 0;
     setPausedDraft(null);
     setActive(true);
-    saveActivePracticeSession({
+    void saveActivePracticeSessionAsync({
       ...pausedDraft,
       paused: false,
       updatedAt: Date.now(),
@@ -609,7 +592,7 @@ export const PracticePage: React.FC = () => {
     const allSubmitted = sessionQuestions.length > 0 && totalSubmitted === sessionQuestions.length;
 
     if (allSubmitted || totalSubmitted === 0) {
-      clearActivePracticeSession();
+      void clearActivePracticeSessionAsync();
       setPausedDraft(null);
     } else {
       const paused: ActivePracticeSession = {
@@ -624,7 +607,7 @@ export const PracticePage: React.FC = () => {
         updatedAt: now,
         paused: true,
       };
-      saveActivePracticeSession(paused);
+      void saveActivePracticeSessionAsync(paused);
       setPausedDraft(paused);
     }
     setActive(false);
@@ -820,7 +803,7 @@ export const PracticePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  clearActivePracticeSession();
+                  void clearActivePracticeSessionAsync();
                   setPausedDraft(null);
                   notify('已清除暂存进度（既往历史记录已保留）', 'info');
                 }}
@@ -1252,7 +1235,7 @@ export const PracticePage: React.FC = () => {
                 setSessionCombo(0);
                 setBestCombo(0);
                 sessionComboRef.current = 0;
-                saveActivePracticeSession({
+                void saveActivePracticeSessionAsync({
                   version: 1,
                   sessionId: nextSessionId,
                   title: sessionTitle,
@@ -1342,6 +1325,8 @@ export const PracticePage: React.FC = () => {
             isHistoricalTrace={currentSnap.fromHistory}
             onRedoQuestion={handleRedoCurrentQuestion}
             onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
+            confusionPairs={confusionPairs}
+            onSaveConfusionPair={addConfusionPair}
             swipeEnabled={settings.swipeNavEnabled}
             cyberMode={isCyber}
             noteExpanded={noteExpanded}

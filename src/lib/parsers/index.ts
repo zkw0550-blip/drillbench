@@ -1,12 +1,5 @@
 import type { ParsedQuestionDraft } from '../../types';
-import { extractTextFromPdf } from './pdfParser';
 import { parseQuestionsFromText, type TextParseOptions } from './textQuestionParser';
-import {
-  parseCsvQuestions,
-  parseExcelBuffer,
-  parseJsonQuestions,
-  parseMarkdownQuestions,
-} from './structuredParser';
 
 export interface UnifiedImportResult {
   fileName: string;
@@ -34,6 +27,7 @@ export async function parseQuestionFile(
   };
 
   if (extension === 'pdf') {
+    const { extractTextFromPdf } = await import('./pdfParser');
     const pdfRes = await extractTextFromPdf(file, onProgress);
     const drafts = parseQuestionsFromText(pdfRes.text, effectiveOptions);
     return {
@@ -48,6 +42,7 @@ export async function parseQuestionFile(
   }
 
   if (extension === 'xlsx' || extension === 'xls') {
+    const { parseExcelBuffer } = await import('./structuredParser');
     const buf = await file.arrayBuffer();
     const drafts = parseExcelBuffer(buf, effectiveOptions);
     return {
@@ -61,6 +56,7 @@ export async function parseQuestionFile(
   const text = await file.text();
 
   if (extension === 'json') {
+    const { parseJsonQuestions } = await import('./structuredParser');
     const drafts = parseJsonQuestions(text, effectiveOptions);
     return {
       fileName,
@@ -72,6 +68,7 @@ export async function parseQuestionFile(
   }
 
   if (extension === 'csv') {
+    const { parseCsvQuestions } = await import('./structuredParser');
     const drafts = parseCsvQuestions(text, effectiveOptions);
     return {
       fileName,
@@ -82,12 +79,19 @@ export async function parseQuestionFile(
     };
   }
 
-  // .md / .txt / fallback text
-  const drafts =
-    extension === 'md'
-      ? parseMarkdownQuestions(text, effectiveOptions)
-      : parseQuestionsFromText(text, effectiveOptions);
+  if (extension === 'md') {
+    const { parseMarkdownQuestions } = await import('./structuredParser');
+    const drafts = parseMarkdownQuestions(text, effectiveOptions);
+    return {
+      fileName,
+      extension,
+      drafts,
+      rawText: text,
+      supportsRawReparse: true,
+    };
+  }
 
+  const drafts = parseQuestionsFromText(text, effectiveOptions);
   return {
     fileName,
     extension,
@@ -97,12 +101,5 @@ export async function parseQuestionFile(
   };
 }
 
-export {
-  parseQuestionsFromText,
-  extractTextFromPdf,
-  parseJsonQuestions,
-  parseCsvQuestions,
-  parseExcelBuffer,
-  parseMarkdownQuestions,
-};
+export { parseQuestionsFromText };
 export type { TextParseOptions };

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkGitHubGistUpdate,
   GIST_BACKUP_FILENAME,
   GIST_CHUNK_SIZE,
   GIST_CHUNK_THRESHOLD,
@@ -366,5 +367,107 @@ describe('cloudBackup', () => {
     expect(merged.confusionPairs?.map((c) => c.id)).toEqual(['c1', 'c2']);
     expect(merged.settings?.geminiApiKey).toBe('');
     expect(merged.settings?.githubGistToken).toBe('');
+  });
+
+  it('merges independent PC + Tablet attempt events additively and idempotently', () => {
+    const local = makePayload({
+      progress: [
+        {
+          questionId: 'q1',
+          attempts: 2,
+          correctCount: 1,
+          wrongCount: 1,
+          consecutiveCorrect: 1,
+          lastResult: 'correct',
+          lastAttemptAt: 200,
+          inWrongBook: false,
+          bookmarked: false,
+          note: '',
+        },
+      ],
+      dailyLogs: [{ date: '2026-12-25', attempts: 2, correct: 1, studySeconds: 40 }],
+      attemptEvents: [
+        { id: 'pc_1', questionId: 'q1', isCorrect: false, at: 100, date: '2026-12-25', studySeconds: 20 },
+        { id: 'pc_2', questionId: 'q1', isCorrect: true, at: 200, date: '2026-12-25', studySeconds: 20 },
+      ],
+    });
+
+    const remote = makePayload({
+      progress: [
+        {
+          questionId: 'q1',
+          attempts: 2,
+          correctCount: 2,
+          wrongCount: 0,
+          consecutiveCorrect: 2,
+          lastResult: 'correct',
+          lastAttemptAt: 400,
+          inWrongBook: false,
+          bookmarked: false,
+          note: '',
+        },
+      ],
+      dailyLogs: [{ date: '2026-12-25', attempts: 2, correct: 2, studySeconds: 30 }],
+      attemptEvents: [
+        { id: 'pad_1', questionId: 'q1', isCorrect: true, at: 300, date: '2026-12-25', studySeconds: 15 },
+        { id: 'pad_2', questionId: 'q1', isCorrect: true, at: 400, date: '2026-12-25', studySeconds: 15 },
+      ],
+    });
+
+    const merged = mergeBackupPayloads(local, remote);
+    expect(merged.attemptEvents).toHaveLength(4);
+    expect(merged.progress[0]).toMatchObject({
+      attempts: 4,
+      correctCount: 3,
+      wrongCount: 1,
+    });
+    expect(merged.dailyLogs[0]).toEqual({
+      date: '2026-12-25',
+      attempts: 4,
+      correct: 3,
+      studySeconds: 70,
+    });
+
+    // Re-merging merged result with remote must be completely idempotent (no double-counting)
+    const reMerged = mergeBackupPayloads(merged, remote);
+    expect(reMerged.attemptEvents).toHaveLength(4);
+    expect(reMerged.progress[0]).toMatchObject({
+      attempts: 4,
+      correctCount: 3,
+      wrongCount: 1,
+    });
+    expect(reMerged.dailyLogs[0]).toEqual({
+      date: '2026-12-25',
+      attempts: 4,
+      correct: 3,
+      studySeconds: 70,
+    });
+  });
+
+  it('checks lightweight cloud Gist update metadata matching bound gistId', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          id: 'newer_other',
+          description: 'DrillBench Backup [Windows]',
+          updated_at: '2026-12-25T12:00:00Z',
+          files: { [GIST_BACKUP_FILENAME]: { size: 1000 } },
+        },
+        {
+          id: 'bound_gist',
+          description: 'DrillBench Backup [Android/平板]',
+          updated_at: '2026-12-25T11:30:00Z',
+          files: { [GIST_BACKUP_FILENAME]: { size: 2000 } },
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await checkGitHubGistUpdate({ token: 'ghp_abc', gistId: 'bound_gist' });
+    expect(res.ok).toBe(true);
+    expect(res.gistId).toBe('bound_gist');
+    expect(res.description).toContain('Android/平板');
+    expect(res.updatedAt).toBe(Date.parse('2026-12-25T11:30:00Z'));
   });
 });

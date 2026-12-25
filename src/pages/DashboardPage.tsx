@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BrainCircuit,
@@ -27,12 +27,26 @@ import {
 } from '../lib/rhineArchive';
 import { formatDateTime } from '../lib/utils';
 import { Modal } from '../components/common/Modal';
-import { ActivityHeatmap } from '../components/charts/ActivityHeatmap';
-import { ChapterMasteryRadar } from '../components/charts/ChapterMasteryRadar';
-import { DifficultyBreakdownCard, TrendChart } from '../components/charts/AnalyticsCharts';
 import { RhineMobiusStage } from '../components/theme/RhineMobiusStage';
-import { RhineDnaHelixStage } from '../components/theme/RhineDnaHelixStage';
-import { RhinePillarMatrix } from '../components/theme/RhinePillarMatrix';
+
+const ActivityHeatmap = React.lazy(() =>
+  import('../components/charts/ActivityHeatmap').then((m) => ({ default: m.ActivityHeatmap })),
+);
+const ChapterMasteryRadar = React.lazy(() =>
+  import('../components/charts/ChapterMasteryRadar').then((m) => ({ default: m.ChapterMasteryRadar })),
+);
+const DifficultyBreakdownCard = React.lazy(() =>
+  import('../components/charts/AnalyticsCharts').then((m) => ({ default: m.DifficultyBreakdownCard })),
+);
+const TrendChart = React.lazy(() =>
+  import('../components/charts/AnalyticsCharts').then((m) => ({ default: m.TrendChart })),
+);
+const RhineDnaHelixStage = React.lazy(() =>
+  import('../components/theme/RhineDnaHelixStage').then((m) => ({ default: m.RhineDnaHelixStage })),
+);
+const RhinePillarMatrix = React.lazy(() =>
+  import('../components/theme/RhinePillarMatrix').then((m) => ({ default: m.RhinePillarMatrix })),
+);
 
 type DashboardAct = 'archive' | 'matrix' | 'analysis';
 type EntryDrillMode = 'sequential' | 'fast' | 'unattempted' | 'wrong';
@@ -95,7 +109,6 @@ export const DashboardPage: React.FC = () => {
     settingsOpen,
     editorOpen,
     geminiContext,
-    syncModalOpen,
     themeConsoleOpen,
   } = useApp();
 
@@ -120,7 +133,6 @@ export const DashboardPage: React.FC = () => {
     settingsOpen ||
     editorOpen ||
     Boolean(geminiContext) ||
-    syncModalOpen ||
     themeConsoleOpen;
 
   // Keyboard 1 / 2 / 3 to switch acts seamlessly
@@ -943,17 +955,19 @@ export const DashboardPage: React.FC = () => {
                 </span>
               </div>
               <div className="relative flex-1 min-h-0">
-                <RhineDnaHelixStage
-                  theme={settings.theme}
-                  cyberMode={isCyber}
-                  nodes={matrix.slices}
-                  selectedId={activeSlice?.id ?? null}
-                  drawerOpen={drawerOpen}
-                  onSelectNode={(node) => {
-                    setSelectedSliceId(node.id);
-                    setDrawerOpen(true);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <RhineDnaHelixStage
+                    theme={settings.theme}
+                    cyberMode={isCyber}
+                    nodes={matrix.slices}
+                    selectedId={activeSlice?.id ?? null}
+                    drawerOpen={drawerOpen}
+                    onSelectNode={(node) => {
+                      setSelectedSliceId(node.id);
+                      setDrawerOpen(true);
+                    }}
+                  />
+                </Suspense>
               </div>
               <div className="flex items-center justify-between px-5 pb-3 font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>
                 <span>
@@ -1343,12 +1357,14 @@ export const DashboardPage: React.FC = () => {
             {/* Center 3D Isometric Pillar Matrix + Tilted LIVE OPS Card */}
             <section className="relative flex min-h-[340px] flex-1 flex-col lg:min-h-0">
               <div className="relative flex-1 min-h-0">
-                <RhinePillarMatrix
-                  sectors={sectors}
-                  selectedId={activeSector?.id ?? null}
-                  cyberMode={isCyber}
-                  onSelectSector={(sec) => setSelectedSectorId(sec.id)}
-                />
+                <Suspense fallback={null}>
+                  <RhinePillarMatrix
+                    sectors={sectors}
+                    selectedId={activeSector?.id ?? null}
+                    cyberMode={isCyber}
+                    onSelectSector={(sec) => setSelectedSectorId(sec.id)}
+                  />
+                </Suspense>
 
                 {/* Tilted Floating LIVE OPS Card */}
                 <div
@@ -1613,38 +1629,40 @@ export const DashboardPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <div className="space-y-4">
-          <ChapterMasteryRadar
-            chapters={chapterMastery}
-            weakQuestionCount={weakChapterQuestionIds.length}
-            onDrillWeakChapters={() => {
-              setStatsOpen(false);
-              launchSession({
-                target: 'practice',
-                questionIds: weakChapterQuestionIds,
-                autoStart: true,
-                label: '薄弱章节强化',
-              });
-            }}
-            onDrillChapter={(ch) => {
-              setStatsOpen(false);
-              launchSession({
-                target: 'practice',
-                questionIds: ch.questionIds,
-                order: 'unattempted',
-                autoStart: true,
-                label: ch.name,
-              });
-            }}
-          />
+          <Suspense fallback={null}>
+            <ChapterMasteryRadar
+              chapters={chapterMastery}
+              weakQuestionCount={weakChapterQuestionIds.length}
+              onDrillWeakChapters={() => {
+                setStatsOpen(false);
+                launchSession({
+                  target: 'practice',
+                  questionIds: weakChapterQuestionIds,
+                  autoStart: true,
+                  label: '薄弱章节强化',
+                });
+              }}
+              onDrillChapter={(ch) => {
+                setStatsOpen(false);
+                launchSession({
+                  target: 'practice',
+                  questionIds: ch.questionIds,
+                  order: 'unattempted',
+                  autoStart: true,
+                  label: ch.name,
+                });
+              }}
+            />
 
-          <ActivityHeatmap dailyLogs={dailyLogs} weeks={26} />
+            <ActivityHeatmap dailyLogs={dailyLogs} weeks={26} />
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              <TrendChart dailyLogs={dailyLogs} />
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div className="lg:col-span-2">
+                <TrendChart dailyLogs={dailyLogs} />
+              </div>
+              <DifficultyBreakdownCard stats={summary.weakness.difficultyStats} />
             </div>
-            <DifficultyBreakdownCard stats={summary.weakness.difficultyStats} />
-          </div>
+          </Suspense>
 
           <div className="db-card p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between">

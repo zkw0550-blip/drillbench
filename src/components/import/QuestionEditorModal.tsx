@@ -1,20 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, Plus, Trash2 } from 'lucide-react';
 import type { Difficulty, QuestionOption, QuestionType } from '../../types';
-import { useApp } from '../../store/AppContext';
+import { useBank, useUI } from '../../store/AppContext';
 import { Modal } from '../common/Modal';
 import { RichContent } from '../common/RichContent';
 
 export const QuestionEditorModal: React.FC = () => {
-  const {
-    editorOpen,
-    editingQuestion,
-    closeQuestionEditor,
-    addQuestions,
-    updateQuestion,
-    subjects,
-    notify,
-  } = useApp();
+  const { editorOpen, editingQuestion, closeQuestionEditor, notify } = useUI();
+  const { addQuestions, updateQuestion, subjects } = useBank();
 
   const [type, setType] = useState<QuestionType>('single');
   const [stem, setStem] = useState('');
@@ -28,6 +21,7 @@ export const QuestionEditorModal: React.FC = () => {
   const [explanation, setExplanation] = useState('');
   const [subject, setSubject] = useState('');
   const [chapter, setChapter] = useState('');
+  const [textbookRef, setTextbookRef] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [tagsText, setTagsText] = useState('');
   const [previewMode, setPreviewMode] = useState(false);
@@ -43,6 +37,7 @@ export const QuestionEditorModal: React.FC = () => {
       setExplanation(editingQuestion.explanation);
       setSubject(editingQuestion.subject);
       setChapter(editingQuestion.chapter);
+      setTextbookRef(editingQuestion.textbookRef ?? '');
       setDifficulty(editingQuestion.difficulty);
       setTagsText(editingQuestion.tags.join(', '));
     } else {
@@ -58,6 +53,7 @@ export const QuestionEditorModal: React.FC = () => {
       setExplanation('');
       setSubject(subjects[0] ?? '默认科目');
       setChapter('');
+      setTextbookRef('');
       setDifficulty('medium');
       setTagsText('');
     }
@@ -135,6 +131,7 @@ export const QuestionEditorModal: React.FC = () => {
         explanation: explanation.trim(),
         subject: subject.trim() || '未分类',
         chapter: chapter.trim(),
+        textbookRef: textbookRef.trim() || undefined,
         difficulty,
         tags,
       });
@@ -150,6 +147,7 @@ export const QuestionEditorModal: React.FC = () => {
             explanation: explanation.trim(),
             subject: subject.trim() || '未分类',
             chapter: chapter.trim(),
+            textbookRef: textbookRef.trim() || undefined,
             difficulty,
             tags,
             source: 'manual',
@@ -363,16 +361,29 @@ export const QuestionEditorModal: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
-              标签（逗号分隔）
-            </label>
-            <input
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              className="db-input w-full px-2.5 py-2 text-xs"
-              placeholder="如：二分查找, 高频考点"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                标签（逗号分隔）
+              </label>
+              <input
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                className="db-input w-full px-2.5 py-2 text-xs"
+                placeholder="如：二分查找, 高频考点"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                教材页码（可选，如 P.35 或 P.52-53）
+              </label>
+              <input
+                value={textbookRef}
+                onChange={(e) => setTextbookRef(e.target.value)}
+                className="db-input font-mono-code w-full px-2.5 py-2 text-xs"
+                placeholder="留空则自动从解析【教材Pxx】提取"
+              />
+            </div>
           </div>
 
           <div>

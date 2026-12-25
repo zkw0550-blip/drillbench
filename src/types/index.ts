@@ -18,6 +18,7 @@ export interface Question {
   chapter: string;
   tags: string[];
   difficulty: Difficulty;
+  textbookRef?: string;
   source?: string;
   createdAt: number;
   updatedAt: number;
@@ -44,6 +45,16 @@ export interface ConfusionPair {
   diffSummary: string;
   questionIds: string[];
   createdAt: number;
+}
+
+export interface AttemptEvent {
+  id: string;
+  questionId: string;
+  isCorrect: boolean;
+  at: number;
+  date: string; // YYYY-MM-DD
+  studySeconds?: number;
+  device?: string;
 }
 
 export interface QuestionProgress {
@@ -150,6 +161,7 @@ export interface ParsedQuestionDraft {
   chapter: string;
   tags: string[];
   difficulty: Difficulty;
+  textbookRef?: string;
   warnings: string[];
   rawSnippet?: string;
 }
@@ -173,6 +185,7 @@ export interface BackupPayload {
   progress: QuestionProgress[];
   records: SessionRecord[];
   dailyLogs: DailyActivity[];
+  attemptEvents?: AttemptEvent[];
   confusionPairs?: ConfusionPair[];
   settings?: AppSettings;
 }

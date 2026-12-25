@@ -1,4 +1,5 @@
 import type {
+  AttemptEvent,
   BackupPayload,
   ConfusionPair,
   DailyActivity,
@@ -7,7 +8,7 @@ import type {
   SessionRecord,
 } from '../types';
 
-export const CLOUD_SYNC_VERSION = 'v2.1';
+export const CLOUD_SYNC_VERSION = 'v2.2';
 export const GIST_BACKUP_FILENAME = 'drillbench-backup.json';
 export const GIST_CHUNK_THRESHOLD = 900_000;
 export const GIST_CHUNK_SIZE = 800_000;
@@ -412,6 +413,35 @@ export async function pullBackupFromGitHubGist(opts: {
   }
 }
 
+export interface CloudUpdateCheckResult {
+  ok: boolean;
+  gistId?: string;
+  description?: string;
+  updatedAt?: number;
+  error?: string;
+}
+
+export async function checkGitHubGistUpdate(opts: {
+  token: string;
+  gistId?: string;
+}): Promise<CloudUpdateCheckResult> {
+  const res = await listDrillBenchGists(opts.token);
+  if (!res.ok) {
+    return { ok: false, error: res.error };
+  }
+  if (res.gists.length === 0) {
+    return { ok: true };
+  }
+  const boundId = (opts.gistId ?? '').trim();
+  const target = (boundId ? res.gists.find((g) => g.id === boundId) : undefined) ?? res.gists[0];
+  return {
+    ok: true,
+    gistId: target.id,
+    description: target.description,
+    updatedAt: target.updatedAt,
+  };
+}
+
 export function mergeBackupPayloads(
   local: BackupPayload,
   remote: BackupPayload,
@@ -427,7 +457,83 @@ export function mergeBackupPayloads(
   }
   const questions = Array.from(qMap.values()).sort((a, b) => a.createdAt - b.createdAt);
 
-  // 2. Progress: union by questionId, merge counts & keep latest attempt metadata
+  // 1.5 Attempt events: union & deduplicate by id (idempotent event-diff accounting)
+  const MAX_EVENTS = 20_000;
+  const localEvents = local.attemptEvents ?? [];
+  const remoteEvents = remote.attemptEvents ?? [];
+  const localEventIds = new Set(localEvents.map((e) => e.id));
+  const remoteEventIds = new Set(remoteEvents.map((e) => e.id));
+  const eventMap = new Map<string, AttemptEvent>();
+  for (const ev of localEvents) {
+    if (ev && ev.id) eventMap.set(ev.id, ev);
+  }
+  for (const ev of remoteEvents) {
+    if (ev && ev.id && !eventMap.has(ev.id)) eventMap.set(ev.id, ev);
+  }
+  const allMergedEvents = Array.from(eventMap.values()).sort((a, b) => a.at - b.at);
+  const attemptEvents =
+    allMergedEvents.length > MAX_EVENTS
+      ? allMergedEvents.slice(allMergedEvents.length - MAX_EVENTS)
+      : allMergedEvents;
+
+  // Pre-aggregate per-question & per-date event counts for exact idempotent merging
+  const qTotal = new Map<string, { attempts: number; correct: number; wrong: number }>();
+  const qLocalOnly = new Map<string, { attempts: number; correct: number; wrong: number }>();
+  const qRemoteOnly = new Map<string, { attempts: number; correct: number; wrong: number }>();
+
+  const dTotal = new Map<string, { attempts: number; correct: number; studySeconds: number }>();
+  const dLocalOnly = new Map<string, { attempts: number; correct: number; studySeconds: number }>();
+  const dRemoteOnly = new Map<string, { attempts: number; correct: number; studySeconds: number }>();
+
+  const bumpQ = (
+    map: Map<string, { attempts: number; correct: number; wrong: number }>,
+    qId: string,
+    isCorrect: boolean,
+  ) => {
+    let entry = map.get(qId);
+    if (!entry) {
+      entry = { attempts: 0, correct: 0, wrong: 0 };
+      map.set(qId, entry);
+    }
+    entry.attempts += 1;
+    if (isCorrect) entry.correct += 1;
+    else entry.wrong += 1;
+  };
+
+  const bumpD = (
+    map: Map<string, { attempts: number; correct: number; studySeconds: number }>,
+    date: string,
+    isCorrect: boolean,
+    studySeconds: number,
+  ) => {
+    let entry = map.get(date);
+    if (!entry) {
+      entry = { attempts: 0, correct: 0, studySeconds: 0 };
+      map.set(date, entry);
+    }
+    entry.attempts += 1;
+    if (isCorrect) entry.correct += 1;
+    entry.studySeconds += studySeconds;
+  };
+
+  for (const ev of allMergedEvents) {
+    const inLocal = localEventIds.has(ev.id);
+    const inRemote = remoteEventIds.has(ev.id);
+    const sec = Math.max(0, ev.studySeconds ?? 0);
+
+    bumpQ(qTotal, ev.questionId, ev.isCorrect);
+    bumpD(dTotal, ev.date, ev.isCorrect, sec);
+
+    if (inLocal && !inRemote) {
+      bumpQ(qLocalOnly, ev.questionId, ev.isCorrect);
+      bumpD(dLocalOnly, ev.date, ev.isCorrect, sec);
+    } else if (inRemote && !inLocal) {
+      bumpQ(qRemoteOnly, ev.questionId, ev.isCorrect);
+      bumpD(dRemoteOnly, ev.date, ev.isCorrect, sec);
+    }
+  }
+
+  // 2. Progress: union by questionId, event-diff counts & keep latest attempt metadata
   const pMap = new Map<string, QuestionProgress>();
   for (const p of local.progress ?? []) pMap.set(p.questionId, p);
   for (const b of remote.progress ?? []) {
@@ -442,11 +548,31 @@ export function mergeBackupPayloads(
     const bSrsTime = b.srs?.lastReviewedAt ?? b.srs?.nextReviewAt ?? 0;
     const note = newer.note?.trim() ? newer.note : older.note || '';
 
+    const tot = qTotal.get(b.questionId);
+    const locOnly = qLocalOnly.get(b.questionId);
+    const remOnly = qRemoteOnly.get(b.questionId);
+
+    const attempts = Math.max(
+      (a.attempts ?? 0) + (remOnly?.attempts ?? 0),
+      (b.attempts ?? 0) + (locOnly?.attempts ?? 0),
+      tot?.attempts ?? 0,
+    );
+    const correctCount = Math.max(
+      (a.correctCount ?? 0) + (remOnly?.correct ?? 0),
+      (b.correctCount ?? 0) + (locOnly?.correct ?? 0),
+      tot?.correct ?? 0,
+    );
+    const wrongCount = Math.max(
+      (a.wrongCount ?? 0) + (remOnly?.wrong ?? 0),
+      (b.wrongCount ?? 0) + (locOnly?.wrong ?? 0),
+      tot?.wrong ?? 0,
+    );
+
     pMap.set(b.questionId, {
       questionId: b.questionId,
-      attempts: Math.max(a.attempts ?? 0, b.attempts ?? 0),
-      correctCount: Math.max(a.correctCount ?? 0, b.correctCount ?? 0),
-      wrongCount: Math.max(a.wrongCount ?? 0, b.wrongCount ?? 0),
+      attempts,
+      correctCount,
+      wrongCount,
       consecutiveCorrect: newer.consecutiveCorrect ?? 0,
       lastResult: newer.lastResult ?? older.lastResult,
       lastUserAnswer: newer.lastUserAnswer ?? older.lastUserAnswer,
@@ -475,23 +601,47 @@ export function mergeBackupPayloads(
   }
   const records = Array.from(rMap.values()).sort((a, b) => b.finishedAt - a.finishedAt);
 
-  // 4. Daily logs: union by date, take max counts per day
-  const dMap = new Map<string, DailyActivity>();
-  for (const d of local.dailyLogs ?? []) dMap.set(d.date, d);
-  for (const d of remote.dailyLogs ?? []) {
-    const existing = dMap.get(d.date);
-    if (!existing) {
-      dMap.set(d.date, d);
-    } else {
-      dMap.set(d.date, {
-        date: d.date,
-        attempts: Math.max(existing.attempts ?? 0, d.attempts ?? 0),
-        correct: Math.max(existing.correct ?? 0, d.correct ?? 0),
-        studySeconds: Math.max(existing.studySeconds ?? 0, d.studySeconds ?? 0),
-      });
-    }
+  // 4. Daily logs: union by date, event-diff additive merge (falls back to max when no event deltas)
+  const localDailyMap = new Map<string, DailyActivity>();
+  const remoteDailyMap = new Map<string, DailyActivity>();
+  const allDates = new Set<string>();
+  for (const d of local.dailyLogs ?? []) {
+    localDailyMap.set(d.date, d);
+    allDates.add(d.date);
   }
-  const dailyLogs = Array.from(dMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  for (const d of remote.dailyLogs ?? []) {
+    remoteDailyMap.set(d.date, d);
+    allDates.add(d.date);
+  }
+  for (const date of dTotal.keys()) allDates.add(date);
+
+  const dailyLogs: DailyActivity[] = [];
+  for (const date of allDates) {
+    const a = localDailyMap.get(date);
+    const b = remoteDailyMap.get(date);
+    const tot = dTotal.get(date);
+    const locOnly = dLocalOnly.get(date);
+    const remOnly = dRemoteOnly.get(date);
+    dailyLogs.push({
+      date,
+      attempts: Math.max(
+        (a?.attempts ?? 0) + (remOnly?.attempts ?? 0),
+        (b?.attempts ?? 0) + (locOnly?.attempts ?? 0),
+        tot?.attempts ?? 0,
+      ),
+      correct: Math.max(
+        (a?.correct ?? 0) + (remOnly?.correct ?? 0),
+        (b?.correct ?? 0) + (locOnly?.correct ?? 0),
+        tot?.correct ?? 0,
+      ),
+      studySeconds: Math.max(
+        (a?.studySeconds ?? 0) + (remOnly?.studySeconds ?? 0),
+        (b?.studySeconds ?? 0) + (locOnly?.studySeconds ?? 0),
+        tot?.studySeconds ?? 0,
+      ),
+    });
+  }
+  dailyLogs.sort((a, b) => a.date.localeCompare(b.date));
 
   // 5. Confusion pairs: union by id and deduplicate identical termA/termB
   const cMap = new Map<string, ConfusionPair>();
@@ -513,6 +663,7 @@ export function mergeBackupPayloads(
     progress,
     records,
     dailyLogs,
+    attemptEvents,
     confusionPairs: Array.from(cMap.values()),
     settings: local.settings
       ? {

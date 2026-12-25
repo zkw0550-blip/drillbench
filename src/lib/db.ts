@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  AttemptEvent,
   BackupPayload,
   DailyActivity,
   Question,
@@ -9,13 +10,15 @@ import type {
 import { DEFAULT_RHINE_APPEARANCE, normalizeThemeSettings } from './rhineTheme';
 
 const DB_NAME = 'drillbench_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   questions: 'questions',
   progress: 'progress',
   records: 'records',
   dailyLogs: 'dailyLogs',
+  attemptEvents: 'attemptEvents',
+  drafts: 'drafts',
 } as const;
 
 export const SETTINGS_STORAGE_KEY = 'drillbench_settings';
@@ -37,7 +40,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   githubGistToken: '',
   githubGistId: '',
   lastCloudSyncAt: 0,
-  autoCloudBackup: false,
+  autoCloudBackup: true,
   geminiMode: 'panel',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
@@ -63,6 +66,12 @@ function openDB(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORES.dailyLogs)) {
         db.createObjectStore(STORES.dailyLogs, { keyPath: 'date' });
+      }
+      if (!db.objectStoreNames.contains(STORES.attemptEvents)) {
+        db.createObjectStore(STORES.attemptEvents, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.drafts)) {
+        db.createObjectStore(STORES.drafts, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -104,19 +113,22 @@ export interface LoadedDatabaseState {
   progress: QuestionProgress[];
   records: SessionRecord[];
   dailyLogs: DailyActivity[];
+  attemptEvents: AttemptEvent[];
 }
 
 export async function loadAllData(): Promise<LoadedDatabaseState> {
   const db = await openDB();
-  const [questions, progress, records, dailyLogs] = await Promise.all([
+  const [questions, progress, records, dailyLogs, attemptEvents] = await Promise.all([
     getAll<Question>(db, STORES.questions),
     getAll<QuestionProgress>(db, STORES.progress),
     getAll<SessionRecord>(db, STORES.records),
     getAll<DailyActivity>(db, STORES.dailyLogs),
+    getAll<AttemptEvent>(db, STORES.attemptEvents),
   ]);
   questions.sort((a, b) => a.createdAt - b.createdAt);
   records.sort((a, b) => b.finishedAt - a.finishedAt);
-  return { questions, progress, records, dailyLogs };
+  attemptEvents.sort((a, b) => a.at - b.at);
+  return { questions, progress, records, dailyLogs, attemptEvents };
 }
 
 export async function putQuestions(questions: Question[]): Promise<void> {
@@ -197,10 +209,61 @@ export async function putDailyLog(log: DailyActivity): Promise<void> {
   });
 }
 
+export async function putAttemptEvent(ev: AttemptEvent): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.attemptEvents, (store) => {
+    store.put(ev);
+  });
+}
+
+export async function clearAttemptEvents(): Promise<void> {
+  const db = await openDB();
+  await runWrite(db, STORES.attemptEvents, (store) => {
+    store.clear();
+  });
+}
+
+export async function getDraft<T>(key: string): Promise<T | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORES.drafts, 'readonly');
+    const req = tx.objectStore(STORES.drafts).get(key);
+    req.onsuccess = () => {
+      const row = req.result as { key: string; value: T } | undefined;
+      resolve(row ? row.value : null);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function putDraft<T>(key: string, value: T): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDB();
+  await runWrite(db, STORES.drafts, (store) => {
+    store.put({ key, value, updatedAt: Date.now() });
+  });
+}
+
+export async function deleteDraft(key: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDB();
+  await runWrite(db, STORES.drafts, (store) => {
+    store.delete(key);
+  });
+}
+
 export async function clearAllData(): Promise<void> {
   const db = await openDB();
   await new Promise<void>((resolve, reject) => {
-    const names = [STORES.questions, STORES.progress, STORES.records, STORES.dailyLogs];
+    const names = [
+      STORES.questions,
+      STORES.progress,
+      STORES.records,
+      STORES.dailyLogs,
+      STORES.attemptEvents,
+      STORES.drafts,
+    ];
     const tx = db.transaction(names, 'readwrite');
     for (const name of names) {
       tx.objectStore(name).clear();
@@ -213,26 +276,40 @@ export async function clearAllData(): Promise<void> {
 export async function replaceAllData(payload: BackupPayload): Promise<void> {
   const db = await openDB();
   await new Promise<void>((resolve, reject) => {
-    const names = [STORES.questions, STORES.progress, STORES.records, STORES.dailyLogs];
+    const names = [
+      STORES.questions,
+      STORES.progress,
+      STORES.records,
+      STORES.dailyLogs,
+      STORES.attemptEvents,
+      STORES.drafts,
+    ];
     const tx = db.transaction(names, 'readwrite');
     const qStore = tx.objectStore(STORES.questions);
     const pStore = tx.objectStore(STORES.progress);
     const rStore = tx.objectStore(STORES.records);
     const dStore = tx.objectStore(STORES.dailyLogs);
+    const eStore = tx.objectStore(STORES.attemptEvents);
+    const draftStore = tx.objectStore(STORES.drafts);
     qStore.clear();
     pStore.clear();
     rStore.clear();
     dStore.clear();
+    eStore.clear();
+    draftStore.clear();
     for (const q of payload.questions ?? []) qStore.put(q);
     for (const p of payload.progress ?? []) pStore.put(p);
     for (const r of payload.records ?? []) rStore.put(r);
     for (const d of payload.dailyLogs ?? []) dStore.put(d);
+    for (const ev of payload.attemptEvents ?? []) eStore.put(ev);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
 
-export function estimateStorageStats(state: LoadedDatabaseState): {
+export function estimateStorageStats(
+  state: Omit<LoadedDatabaseState, 'attemptEvents'> & { attemptEvents?: AttemptEvent[] },
+): {
   questionCount: number;
   recordCount: number;
   approxBytes: number;

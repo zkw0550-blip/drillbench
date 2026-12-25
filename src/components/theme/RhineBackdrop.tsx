@@ -1,5 +1,5 @@
 import React from 'react';
-import { useApp } from '../../store/AppContext';
+import { useSettings } from '../../store/AppContext';
 import { CyberMatrixStage } from './CyberMatrixStage';
 
 const ISO_WAVE_PATHS = Array.from({ length: 16 }, (_, i) => {
@@ -17,7 +17,7 @@ const HORIZON_RAYS = Array.from({ length: 15 }, (_, i) => {
 const HORIZON_LATITUDES = [42, 46, 51, 57, 65, 74, 85, 98];
 
 export const RhineBackdrop: React.FC = () => {
-  const { settings } = useApp();
+  const { settings } = useSettings();
   const { bgPattern, showWatermark, showAmbientGlow } = settings;
   const cyberActive = Boolean(settings.cyberPracticeMode);
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_CONFUSION_PAIRS,
   createSampleConfusionPair,
+  matchConfusionPairsForQuestion,
   MISTAKE_REASON_LIST,
   MISTAKE_REASON_MAP,
   sanitizeConfusionPairs,
@@ -46,5 +48,38 @@ describe('mistakeInsights', () => {
         createdAt: 1234,
       },
     ]);
+  });
+
+  it('auto-recommends built-in and user-saved confusable concept cards for questions', () => {
+    expect(BUILTIN_CONFUSION_PAIRS.length).toBeGreaterThanOrEqual(12);
+
+    const question = {
+      id: 'q_pers',
+      stem: '以下关于人格和人格特征的说法正确的是？',
+      options: [{ key: 'A', text: '人格特征是稳定维度' }],
+      explanation: '区分人格与人格特征。',
+      tags: ['心理学基础'],
+    };
+
+    const builtInHits = matchConfusionPairsForQuestion(question, [], 2);
+    expect(builtInHits.length).toBeGreaterThanOrEqual(1);
+    expect(builtInHits[0].isUserSaved).toBe(false);
+    expect(builtInHits[0].pair.termA).toContain('人格');
+
+    const userSaved = [
+      {
+        id: 'u1',
+        termA: '人格（Personality）',
+        termB: '人格特征（Traits）',
+        diffSummary: '自定义区分笔记',
+        questionIds: ['q_pers'],
+        createdAt: 1,
+      },
+    ];
+    const userHits = matchConfusionPairsForQuestion(question, userSaved, 2);
+    expect(userHits[0].isUserSaved).toBe(true);
+    expect(userHits[0].pair.id).toBe('u1');
+    // Built-in duplicate should not also appear
+    expect(userHits.filter((h) => h.pair.termA.includes('人格'))).toHaveLength(1);
   });
 });

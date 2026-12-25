@@ -1,5 +1,5 @@
 import React from 'react';
-import { useApp } from '../../store/AppContext';
+import { useUI } from '../../store/AppContext';
 import { Modal } from './Modal';
 
 const GROUPS = [
@@ -35,7 +35,7 @@ const GROUPS = [
 ];
 
 export const ShortcutsModal: React.FC = () => {
-  const { shortcutsOpen, setShortcutsOpen } = useApp();
+  const { shortcutsOpen, setShortcutsOpen } = useUI();
 
   return (
     <Modal

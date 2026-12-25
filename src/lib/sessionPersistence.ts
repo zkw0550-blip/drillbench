@@ -1,4 +1,5 @@
 import type { QuestionProgress, SessionItemResult, SessionRecord } from '../types';
+import { deleteDraft, getDraft, putDraft } from './db';
 
 export const ACTIVE_PRACTICE_STORAGE_KEY = 'drillbench_active_practice_v1';
 export const ACTIVE_REVIEW_STORAGE_KEY = 'drillbench_active_review_v1';
@@ -171,6 +172,134 @@ function getStorage(): Storage | null {
   }
 }
 
+export function sanitizeActivePracticeSession(
+  raw: unknown,
+  validQuestionIds?: Set<string>,
+): ActivePracticeSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as Partial<ActivePracticeSession>;
+  if (
+    parsed.version !== 1 ||
+    typeof parsed.sessionId !== 'string' ||
+    !Array.isArray(parsed.queueIds) ||
+    parsed.queueIds.length === 0
+  ) {
+    return null;
+  }
+
+  const queueIds = validQuestionIds
+    ? parsed.queueIds.filter((id): id is string => typeof id === 'string' && validQuestionIds.has(id))
+    : parsed.queueIds.filter((id): id is string => typeof id === 'string');
+
+  if (queueIds.length === 0) return null;
+
+  const queueIdSet = new Set(queueIds);
+  const snapshots: Record<string, AttemptSnapshot> = {};
+  if (parsed.snapshots && typeof parsed.snapshots === 'object') {
+    for (const [id, snap] of Object.entries(parsed.snapshots)) {
+      if (!queueIdSet.has(id) || !snap || typeof snap !== 'object') continue;
+      snapshots[id] = {
+        selected: Array.isArray(snap.selected) ? snap.selected.filter((s) => typeof s === 'string') : [],
+        submitted: Boolean(snap.submitted),
+        isCorrect: typeof snap.isCorrect === 'boolean' ? snap.isCorrect : undefined,
+        revealed: Boolean(snap.revealed),
+        autoRemovedHint: snap.autoRemovedHint ? true : undefined,
+        fromHistory: snap.fromHistory ? true : undefined,
+      };
+    }
+  }
+
+  const rawIndex =
+    typeof parsed.index === 'number' && Number.isFinite(parsed.index) ? Math.floor(parsed.index) : 0;
+  const index = Math.max(0, Math.min(queueIds.length - 1, rawIndex));
+  const startedAt =
+    typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt)
+      ? parsed.startedAt
+      : Date.now();
+  const updatedAt =
+    typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+      ? parsed.updatedAt
+      : startedAt;
+
+  return {
+    version: 1,
+    sessionId: parsed.sessionId,
+    title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title : '专项刷题',
+    mode: parsed.mode === 'wrong' ? 'wrong' : 'practice',
+    queueIds,
+    index,
+    snapshots,
+    startedAt,
+    updatedAt,
+    paused: Boolean(parsed.paused),
+  };
+}
+
+export function sanitizeActiveReviewSession(
+  raw: unknown,
+  validQuestionIds?: Set<string>,
+): ActiveReviewSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const parsed = raw as Partial<ActiveReviewSession>;
+  if (
+    parsed.version !== 1 ||
+    typeof parsed.sessionId !== 'string' ||
+    !Array.isArray(parsed.queueIds) ||
+    parsed.queueIds.length === 0
+  ) {
+    return null;
+  }
+
+  const queueIds = validQuestionIds
+    ? parsed.queueIds.filter((id): id is string => typeof id === 'string' && validQuestionIds.has(id))
+    : parsed.queueIds.filter((id): id is string => typeof id === 'string');
+
+  if (queueIds.length === 0) return null;
+
+  const items: Record<string, SessionItemResult> = {};
+  if (parsed.items && typeof parsed.items === 'object') {
+    for (const [id, item] of Object.entries(parsed.items)) {
+      if (validQuestionIds && !validQuestionIds.has(id)) continue;
+      if (!item || typeof item !== 'object') continue;
+      items[id] = {
+        questionId: typeof item.questionId === 'string' ? item.questionId : id,
+        userAnswer: Array.isArray(item.userAnswer) ? item.userAnswer.filter((s) => typeof s === 'string') : [],
+        isCorrect: Boolean(item.isCorrect),
+      };
+    }
+  }
+
+  const startedAt =
+    typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt)
+      ? parsed.startedAt
+      : Date.now();
+  const updatedAt =
+    typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+      ? parsed.updatedAt
+      : startedAt;
+  const initialTotal =
+    typeof parsed.initialTotal === 'number' && parsed.initialTotal > 0
+      ? Math.floor(parsed.initialTotal)
+      : queueIds.length + Object.keys(items).length;
+  const reviewedCount =
+    typeof parsed.reviewedCount === 'number' && parsed.reviewedCount >= 0
+      ? Math.floor(parsed.reviewedCount)
+      : Object.keys(items).length;
+
+  return {
+    version: 1,
+    sessionId: parsed.sessionId,
+    title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title : '间隔重复复习',
+    queueIds,
+    initialTotal,
+    startedAt,
+    updatedAt,
+    reviewedCount,
+    items,
+  };
+}
+
+// Legacy sync localStorage helpers (retained for unit tests & non-IndexedDB fallback)
 export function saveActivePracticeSession(session: ActivePracticeSession): void {
   const storage = getStorage();
   if (!storage) return;
@@ -189,62 +318,7 @@ export function loadActivePracticeSession(
   try {
     const raw = storage.getItem(ACTIVE_PRACTICE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActivePracticeSession>;
-    if (
-      !parsed ||
-      parsed.version !== 1 ||
-      typeof parsed.sessionId !== 'string' ||
-      !Array.isArray(parsed.queueIds) ||
-      parsed.queueIds.length === 0
-    ) {
-      return null;
-    }
-
-    const queueIds = validQuestionIds
-      ? parsed.queueIds.filter((id): id is string => typeof id === 'string' && validQuestionIds.has(id))
-      : parsed.queueIds.filter((id): id is string => typeof id === 'string');
-
-    if (queueIds.length === 0) return null;
-
-    const queueIdSet = new Set(queueIds);
-    const snapshots: Record<string, AttemptSnapshot> = {};
-    if (parsed.snapshots && typeof parsed.snapshots === 'object') {
-      for (const [id, snap] of Object.entries(parsed.snapshots)) {
-        if (!queueIdSet.has(id) || !snap || typeof snap !== 'object') continue;
-        snapshots[id] = {
-          selected: Array.isArray(snap.selected) ? snap.selected.filter((s) => typeof s === 'string') : [],
-          submitted: Boolean(snap.submitted),
-          isCorrect: typeof snap.isCorrect === 'boolean' ? snap.isCorrect : undefined,
-          revealed: Boolean(snap.revealed),
-          autoRemovedHint: snap.autoRemovedHint ? true : undefined,
-          fromHistory: snap.fromHistory ? true : undefined,
-        };
-      }
-    }
-
-    const rawIndex = typeof parsed.index === 'number' && Number.isFinite(parsed.index) ? Math.floor(parsed.index) : 0;
-    const index = Math.max(0, Math.min(queueIds.length - 1, rawIndex));
-    const startedAt =
-      typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt)
-        ? parsed.startedAt
-        : Date.now();
-    const updatedAt =
-      typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
-        ? parsed.updatedAt
-        : startedAt;
-
-    return {
-      version: 1,
-      sessionId: parsed.sessionId,
-      title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title : '专项刷题',
-      mode: parsed.mode === 'wrong' ? 'wrong' : 'practice',
-      queueIds,
-      index,
-      snapshots,
-      startedAt,
-      updatedAt,
-      paused: Boolean(parsed.paused),
-    };
+    return sanitizeActivePracticeSession(JSON.parse(raw), validQuestionIds);
   } catch {
     return null;
   }
@@ -278,64 +352,7 @@ export function loadActiveReviewSession(
   try {
     const raw = storage.getItem(ACTIVE_REVIEW_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ActiveReviewSession>;
-    if (
-      !parsed ||
-      parsed.version !== 1 ||
-      typeof parsed.sessionId !== 'string' ||
-      !Array.isArray(parsed.queueIds) ||
-      parsed.queueIds.length === 0
-    ) {
-      return null;
-    }
-
-    const queueIds = validQuestionIds
-      ? parsed.queueIds.filter((id): id is string => typeof id === 'string' && validQuestionIds.has(id))
-      : parsed.queueIds.filter((id): id is string => typeof id === 'string');
-
-    if (queueIds.length === 0) return null;
-
-    const items: Record<string, SessionItemResult> = {};
-    if (parsed.items && typeof parsed.items === 'object') {
-      for (const [id, item] of Object.entries(parsed.items)) {
-        if (validQuestionIds && !validQuestionIds.has(id)) continue;
-        if (!item || typeof item !== 'object') continue;
-        items[id] = {
-          questionId: typeof item.questionId === 'string' ? item.questionId : id,
-          userAnswer: Array.isArray(item.userAnswer) ? item.userAnswer.filter((s) => typeof s === 'string') : [],
-          isCorrect: Boolean(item.isCorrect),
-        };
-      }
-    }
-
-    const startedAt =
-      typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt)
-        ? parsed.startedAt
-        : Date.now();
-    const updatedAt =
-      typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
-        ? parsed.updatedAt
-        : startedAt;
-    const initialTotal =
-      typeof parsed.initialTotal === 'number' && parsed.initialTotal > 0
-        ? Math.floor(parsed.initialTotal)
-        : queueIds.length + Object.keys(items).length;
-    const reviewedCount =
-      typeof parsed.reviewedCount === 'number' && parsed.reviewedCount >= 0
-        ? Math.floor(parsed.reviewedCount)
-        : Object.keys(items).length;
-
-    return {
-      version: 1,
-      sessionId: parsed.sessionId,
-      title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title : '间隔重复复习',
-      queueIds,
-      initialTotal,
-      startedAt,
-      updatedAt,
-      reviewedCount,
-      items,
-    };
+    return sanitizeActiveReviewSession(JSON.parse(raw), validQuestionIds);
   } catch {
     return null;
   }
@@ -348,5 +365,106 @@ export function clearActiveReviewSession(): void {
     storage.removeItem(ACTIVE_REVIEW_STORAGE_KEY);
   } catch {
     // ignore storage errors
+  }
+}
+
+// Async IndexedDB-backed session drafts (with automatic legacy localStorage migration & fallback)
+export async function saveActivePracticeSessionAsync(
+  session: ActivePracticeSession,
+): Promise<void> {
+  if (typeof indexedDB === 'undefined') {
+    saveActivePracticeSession(session);
+    return;
+  }
+  try {
+    await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, session);
+    clearActivePracticeSession();
+  } catch {
+    saveActivePracticeSession(session);
+  }
+}
+
+export async function loadActivePracticeSessionAsync(
+  validQuestionIds?: Set<string>,
+): Promise<ActivePracticeSession | null> {
+  if (typeof indexedDB === 'undefined') {
+    return loadActivePracticeSession(validQuestionIds);
+  }
+  try {
+    const stored = await getDraft<unknown>(ACTIVE_PRACTICE_STORAGE_KEY);
+    const sanitized = sanitizeActivePracticeSession(stored, validQuestionIds);
+    if (sanitized) return sanitized;
+  } catch {
+    // fall through to legacy localStorage migration
+  }
+  const legacy = loadActivePracticeSession(validQuestionIds);
+  if (legacy) {
+    try {
+      await putDraft(ACTIVE_PRACTICE_STORAGE_KEY, legacy);
+      clearActivePracticeSession();
+    } catch {
+      // ignore migration failure
+    }
+    return legacy;
+  }
+  return null;
+}
+
+export async function clearActivePracticeSessionAsync(): Promise<void> {
+  clearActivePracticeSession();
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    await deleteDraft(ACTIVE_PRACTICE_STORAGE_KEY);
+  } catch {
+    // ignore delete error
+  }
+}
+
+export async function saveActiveReviewSessionAsync(session: ActiveReviewSession): Promise<void> {
+  if (typeof indexedDB === 'undefined') {
+    saveActiveReviewSession(session);
+    return;
+  }
+  try {
+    await putDraft(ACTIVE_REVIEW_STORAGE_KEY, session);
+    clearActiveReviewSession();
+  } catch {
+    saveActiveReviewSession(session);
+  }
+}
+
+export async function loadActiveReviewSessionAsync(
+  validQuestionIds?: Set<string>,
+): Promise<ActiveReviewSession | null> {
+  if (typeof indexedDB === 'undefined') {
+    return loadActiveReviewSession(validQuestionIds);
+  }
+  try {
+    const stored = await getDraft<unknown>(ACTIVE_REVIEW_STORAGE_KEY);
+    const sanitized = sanitizeActiveReviewSession(stored, validQuestionIds);
+    if (sanitized) return sanitized;
+  } catch {
+    // fall through to legacy localStorage migration
+  }
+  const legacy = loadActiveReviewSession(validQuestionIds);
+  if (legacy) {
+    try {
+      await putDraft(ACTIVE_REVIEW_STORAGE_KEY, legacy);
+      clearActiveReviewSession();
+    } catch {
+      // ignore migration failure
+    }
+    return legacy;
+  }
+  return null;
+}
+
+export async function clearActiveReviewSessionAsync(): Promise<void> {
+  clearActiveReviewSession();
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    await deleteDraft(ACTIVE_REVIEW_STORAGE_KEY);
+  } catch {
+    // ignore delete error
   }
 }

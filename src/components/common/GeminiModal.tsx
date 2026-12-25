@@ -21,12 +21,6 @@ import {
   type GeminiChatMessage,
   type GeminiPromptPreset,
 } from '../../lib/gemini';
-import {
-  buildAntigravityQuickCommand,
-  copyAndOpenAntigravityWeb,
-  fetchAgentReply,
-  type AgentReplyPayload,
-} from '../../lib/antigravitySync';
 import { DifficultyBadge, TypeBadge } from './Badges';
 import { Modal } from './Modal';
 import { RichContent } from './RichContent';
@@ -45,8 +39,6 @@ export const GeminiModal: React.FC = () => {
     updateSettings,
     progressMap,
     updateNote,
-    reportActiveQuestion,
-    syncConnected,
     notify,
   } = useApp();
 
@@ -54,8 +46,6 @@ export const GeminiModal: React.FC = () => {
   const [includeAnswer, setIncludeAnswer] = useState(true);
   const [promptDraft, setPromptDraft] = useState('');
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
-  const [agentReply, setAgentReply] = useState<AgentReplyPayload | null>(null);
-  const [checkingReply, setCheckingReply] = useState(false);
 
   // Inline API config draft
   const [keyDraft, setKeyDraft] = useState('');
@@ -141,14 +131,6 @@ export const GeminiModal: React.FC = () => {
     setBaseUrlDraft(settings.geminiBaseUrl);
     setFollowUp('');
     setErrorMsg('');
-    setAgentReply(null);
-
-    // Fetch any existing Antigravity reply for this question
-    void fetchAgentReply(geminiContext.question.id).then((res) => {
-      if (res.matchesCurrent && res.reply) {
-        setAgentReply(res.reply);
-      }
-    });
 
     if (settings.geminiApiKey.trim()) {
       void runApiConversation([{ role: 'user', text: initialPrompt }]);
@@ -206,55 +188,6 @@ export const GeminiModal: React.FC = () => {
     );
   };
 
-  const handleSyncToAntigravity = async () => {
-    const ok = await reportActiveQuestion({
-      ...geminiContext,
-      includeAnswer,
-      defaultPreset: preset,
-      mode: 'manual-sync',
-      immediate: true,
-    });
-    const cmd = buildAntigravityQuickCommand(question, preset);
-    const copied = await copyTextToClipboard(cmd);
-    if (ok) {
-      notify(
-        copied
-          ? '已同步本题到 .drillbench/current-question.md，并复制了 Antigravity 指令'
-          : '已同步本题到 .drillbench/current-question.md',
-        'success',
-      );
-    } else {
-      notify('未连接到本机同步服务，已仅复制提示指令', 'warning');
-    }
-  };
-
-  const handleOpenAntigravityWeb = async () => {
-    const textToSend = hasApiKey ? messages[0]?.text || promptDraft : promptDraft;
-    const { copied } = await copyAndOpenAntigravityWeb(textToSend);
-    notify(
-      copied
-        ? '已复制题目并打开 Antigravity 网页版，粘贴即可提问'
-        : '已打开 Antigravity 网页版，请手动复制题目',
-      copied ? 'success' : 'warning',
-    );
-  };
-
-  const handleRefreshAgentReply = async () => {
-    setCheckingReply(true);
-    try {
-      const res = await fetchAgentReply(question.id);
-      if (res.matchesCurrent && res.reply) {
-        setAgentReply(res.reply);
-        notify('已获取最新 Antigravity 回传解析', 'success');
-      } else {
-        setAgentReply(null);
-        notify('暂未检测到针对本题的新回传解析', 'info');
-      }
-    } finally {
-      setCheckingReply(false);
-    }
-  };
-
   const handleCopyPrompt = async () => {
     const textToCopy = hasApiKey ? messages[0]?.text || promptDraft : promptDraft;
     const ok = await copyTextToClipboard(textToCopy);
@@ -308,7 +241,7 @@ export const GeminiModal: React.FC = () => {
       title={
         <div className="flex flex-wrap items-center gap-2">
           <Sparkles size={17} style={{ color: '#818cf8' }} />
-          <span>AI 助教 · Antigravity / Gemini</span>
+          <span>Gemini AI 助教</span>
           <TypeBadge type={question.type} compact />
           <DifficultyBadge difficulty={question.difficulty} compact />
           {question.subject && (
@@ -320,12 +253,8 @@ export const GeminiModal: React.FC = () => {
       }
       subtitle={
         hasApiKey
-          ? syncConnected
-            ? `站内 Gemini 直连（${settings.geminiModel}）· 支持一键同步当前题给 Antigravity`
-            : `站内 Gemini 直连（${settings.geminiModel}）· 支持一键复制发往网页版`
-          : syncConnected
-            ? '可一键同步给 Antigravity 读取、跳转网页版，或填入 Gemini API Key 站内对话'
-            : '可一键复制发往 Antigravity / Gemini 网页版，或填入 Gemini API Key 站内对话'
+          ? `站内 Gemini 直连（${settings.geminiModel}）· 支持一键复制发往网页版`
+          : '可一键复制发往 Gemini 网页版，或填入 Gemini API Key 站内对话'
       }
       maxWidthClass="max-w-3xl"
       bodyClassName="space-y-4"
@@ -367,93 +296,12 @@ export const GeminiModal: React.FC = () => {
         </label>
       </div>
 
-      {/* Antigravity Live Sync Bar (only when local sync server is connected) */}
-      {syncConnected && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-xs"
-          style={{
-            borderColor: 'rgba(44, 187, 93, 0.45)',
-            background: 'var(--success-soft)',
-          }}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleSyncToAntigravity()}
-              className="db-btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            >
-              <Sparkles size={12} />
-              同步本题给 Antigravity + 复制指令
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRefreshAgentReply()}
-              disabled={checkingReply}
-              className="db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 text-xs"
-              style={{ background: 'var(--bg-surface)' }}
-            >
-              <RefreshCw size={12} className={checkingReply ? 'animate-spin' : undefined} />
-              刷新 AGY 回复
-            </button>
-          </div>
-          <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            已连接本机同步文件
-          </span>
-        </div>
-      )}
-
-      {/* Antigravity Returned Reply Card */}
-      {agentReply && (
-        <div
-          className="space-y-2 rounded-lg border p-3.5"
-          style={{ borderColor: 'var(--success)', background: 'var(--bg-elevated)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold" style={{ color: 'var(--success)' }}>
-              {agentReply.title || 'Antigravity 回传解析'}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await copyTextToClipboard(agentReply.markdown);
-                  notify(ok ? '已复制 Antigravity 解析' : '复制失败', ok ? 'success' : 'warning');
-                }}
-                className="flex items-center gap-1 text-[11px] hover:underline"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <Copy size={11} /> 复制
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAppendNote(agentReply.markdown)}
-                className="flex items-center gap-1 text-[11px] font-medium hover:underline"
-                style={{ color: 'var(--info)' }}
-              >
-                <NotebookPen size={11} /> 追加到本题笔记
-              </button>
-            </div>
-          </div>
-          <div className="text-[13px]">
-            <RichContent content={agentReply.markdown} />
-          </div>
-        </div>
-      )}
-
       {/* Utility Strip */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleOpenAntigravityWeb()}
-            className="db-btn-ghost flex items-center gap-1.5 px-2.5 py-1 text-xs"
-            style={{ borderColor: 'rgba(255, 161, 22, 0.5)', color: 'var(--accent)' }}
-          >
-            <ExternalLink size={12} /> 复制并打开 Antigravity 网页版
-          </button>
           <button
             type="button"
             onClick={handleOpenWeb}

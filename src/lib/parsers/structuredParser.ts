@@ -178,6 +178,9 @@ function parseTabularRows(
       pickField(row, ['难度', 'difficulty', 'level']),
       defaultDifficulty,
     );
+    const textbookRefRaw = String(
+      pickField(row, ['教材页码', '页码', '教材引用', 'textbookRef', 'textbook_ref', 'ref']) ?? '',
+    ).trim();
 
     drafts.push(
       finalizeDraft({
@@ -190,6 +193,7 @@ function parseTabularRows(
         chapter,
         tags,
         difficulty,
+        ...(textbookRefRaw ? { textbookRef: textbookRefRaw } : {}),
       }),
     );
   }
@@ -414,6 +418,7 @@ function questionToFlatRow(q: Question): Record<string, string> {
     选项F: optMap.get('F') ?? '',
     答案: q.type === 'boolean' ? (q.answer[0] === 'A' ? '正确' : '错误') : q.answer.join(''),
     解析: q.explanation,
+    教材页码: q.textbookRef ?? '',
   };
 }
 
@@ -440,6 +445,7 @@ export function buildCsvString(questions: Question[]): string {
     '选项F',
     '答案',
     '解析',
+    '教材页码',
   ];
   const lines = [headers.join(',')];
   for (const q of questions) {
@@ -480,6 +486,7 @@ export function buildMarkdownString(questions: Question[]): string {
       out.push(`答案：${ansText}`);
       if (q.explanation) out.push(`解析：${q.explanation}`);
       if (q.chapter) out.push(`【章节】${q.chapter}`);
+      if (q.textbookRef) out.push(`【教材页码】${q.textbookRef}`);
       if (q.tags.length > 0) out.push(`【标签】${q.tags.join(',')}`);
       out.push(`【难度】${DIFF_LABEL_MAP[q.difficulty]}`);
       out.push('');

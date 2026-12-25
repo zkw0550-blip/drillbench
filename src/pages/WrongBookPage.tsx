@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  BookOpen,
   BrainCircuit,
   CheckCircle2,
   ChevronDown,
@@ -15,10 +16,12 @@ import {
 import type { MistakeReason } from '../types';
 import { useApp } from '../store/AppContext';
 import {
+  BUILTIN_CONFUSION_PAIRS,
   createSampleConfusionPair,
   MISTAKE_REASON_LIST,
   MISTAKE_REASON_MAP,
 } from '../lib/mistakeInsights';
+import { extractTextbookRef, stripLeadingTextbookTag } from '../lib/textbookRef';
 import { formatRelativeTime, stripMarkdownPreview } from '../lib/utils';
 import {
   DifficultyBadge,
@@ -41,7 +44,6 @@ export const WrongBookPage: React.FC = () => {
     updateNote,
     launchSession,
     askGemini,
-    reportActiveQuestion,
     notify,
   } = useApp();
 
@@ -57,21 +59,6 @@ export const WrongBookPage: React.FC = () => {
   const [termB, setTermB] = useState('');
   const [diffSummary, setDiffSummary] = useState('');
   const [linkedQuestionId, setLinkedQuestionId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!expandedId) return;
-    const q = questions.find((item) => item.id === expandedId);
-    if (!q) return;
-    const p = progressMap[q.id];
-    void reportActiveQuestion({
-      question: q,
-      mode: 'wrong-book',
-      userAnswer: p?.lastUserAnswer,
-      revealed: true,
-      includeAnswer: true,
-      defaultPreset: 'mistake',
-    });
-  }, [expandedId, questions, progressMap, reportActiveQuestion]);
 
   const reasonCounts = useMemo(() => {
     const counts: Record<MistakeReason | 'untagged', number> = {
@@ -357,23 +344,58 @@ export const WrongBookPage: React.FC = () => {
                   </span>
                 )}
               </div>
-              {confusionPairs.length === 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    const sample = createSampleConfusionPair();
-                    addConfusionPair({
-                      termA: sample.termA,
-                      termB: sample.termB,
-                      diffSummary: sample.diffSummary,
-                      questionIds: [],
-                    });
+                    let count = 0;
+                    const existing = new Set(
+                      confusionPairs.map(
+                        (p) => `${p.termA.trim().toLowerCase()}||${p.termB.trim().toLowerCase()}`,
+                      ),
+                    );
+                    for (const bp of BUILTIN_CONFUSION_PAIRS) {
+                      const key = `${bp.termA.trim().toLowerCase()}||${bp.termB.trim().toLowerCase()}`;
+                      if (existing.has(key)) continue;
+                      existing.add(key);
+                      addConfusionPair({
+                        termA: bp.termA,
+                        termB: bp.termB,
+                        diffSummary: bp.diffSummary,
+                        questionIds: [],
+                      });
+                      count += 1;
+                    }
+                    notify(
+                      count > 0
+                        ? `已导入 ${count} 组医学心理学高频对照卡`
+                        : '高频对照卡已全部导入',
+                      count > 0 ? 'success' : 'info',
+                    );
                   }}
                   className="db-btn-ghost px-2.5 py-1 text-[11px]"
+                  style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
                 >
-                  加载示例（人格 vs 人格特征）
+                  导入医学心理学高频对照卡 ({BUILTIN_CONFUSION_PAIRS.length}组)
                 </button>
-              )}
+                {confusionPairs.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sample = createSampleConfusionPair();
+                      addConfusionPair({
+                        termA: sample.termA,
+                        termB: sample.termB,
+                        diffSummary: sample.diffSummary,
+                        questionIds: [],
+                      });
+                    }}
+                    className="db-btn-ghost px-2.5 py-1 text-[11px]"
+                  >
+                    加载示例（人格 vs 人格特征）
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -649,11 +671,32 @@ export const WrongBookPage: React.FC = () => {
                       })}
                     </div>
 
-                    {q.explanation && (
-                      <div className="rounded border p-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
-                        <RichContent content={q.explanation} />
-                      </div>
-                    )}
+                    {(() => {
+                      const tbRef = extractTextbookRef(q);
+                      const expText =
+                        tbRef && q.explanation
+                          ? stripLeadingTextbookTag(q.explanation) || q.explanation
+                          : q.explanation;
+                      if (!q.explanation && !tbRef) return null;
+                      return (
+                        <div className="space-y-1.5 rounded border p-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
+                          {tbRef && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono-code text-[11px] font-semibold"
+                              style={{
+                                borderColor: 'var(--rhine-gold)',
+                                background: 'var(--medium-soft)',
+                                color: 'var(--rhine-gold)',
+                              }}
+                            >
+                              <BookOpen size={11} />
+                              {tbRef}
+                            </span>
+                          )}
+                          {expText && <RichContent content={expText} />}
+                        </div>
+                      );
+                    })()}
                     <div>
                       <div className="mb-1 text-[11px] font-semibold" style={{ color: 'var(--info)' }}>
                         错题复盘笔记（失焦自动保存）

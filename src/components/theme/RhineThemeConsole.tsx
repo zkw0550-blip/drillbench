@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Moon, Play, RotateCcw, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import type { BootSplashMode, BootSplashStyle, RhineBgPattern } from '../../types';
-import { useApp } from '../../store/AppContext';
+import { useSettings, useUI } from '../../store/AppContext';
 import {
   BOOT_SPLASH_MODES,
   BOOT_SPLASH_STYLES,
@@ -12,14 +12,8 @@ import {
 } from '../../lib/rhineTheme';
 
 export const RhineThemeConsole: React.FC = () => {
-  const {
-    themeConsoleOpen,
-    setThemeConsoleOpen,
-    settings,
-    updateSettings,
-    replayBootSplash,
-    notify,
-  } = useApp();
+  const { settings, updateSettings } = useSettings();
+  const { themeConsoleOpen, setThemeConsoleOpen, replayBootSplash, notify } = useUI();
 
   useEffect(() => {
     if (!themeConsoleOpen) return;

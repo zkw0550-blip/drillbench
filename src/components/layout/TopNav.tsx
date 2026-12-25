@@ -15,46 +15,16 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
-  Smartphone,
   Star,
   Sun,
   Timer,
   X,
 } from 'lucide-react';
 import type { AppView } from '../../types';
-import { useApp } from '../../store/AppContext';
+import { useProgress, useSettings, useUI } from '../../store/AppContext';
 import { cn } from '../../lib/utils';
 
-interface NavItem {
-  id: AppView;
-  label: string;
-  icon: React.ComponentType<{ size?: number }>;
-  badge?: number;
-  badgeColor?: string;
-}
-
-export const TopNav: React.FC = () => {
-  const {
-    activeView,
-    setActiveView,
-    dueQuestionIds,
-    wrongCount,
-    todayActivity,
-    settings,
-    updateSettings,
-    notify,
-    toggleTheme,
-    setImportOpen,
-    setSearchOpen,
-    setShortcutsOpen,
-    setSettingsOpen,
-    themeConsoleOpen,
-    setThemeConsoleOpen,
-    setSyncModalOpen,
-    syncConnected,
-    backupOverdue,
-  } = useApp();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+const LiveClock: React.FC = React.memo(() => {
   const [clock, setClock] = useState(() => {
     const now = new Date();
     return {
@@ -73,6 +43,61 @@ export const TopNav: React.FC = () => {
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  return (
+    <div
+      className="hidden items-center gap-2 border-l pl-2.5 xl:flex"
+      style={{ borderColor: 'var(--border-subtle)' }}
+    >
+      <span
+        className="flex items-baseline gap-0.5 font-mono-code leading-none"
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+      >
+        <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {clock.hm}
+        </span>
+        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+          {clock.ss}
+        </span>
+      </span>
+      <span
+        className="flex items-center gap-1 rounded-[1px] border px-1 py-0.5 font-mono-code text-[9px] font-bold"
+        style={{
+          borderColor: 'var(--rhine-lime)',
+          background: 'var(--rhine-lime-soft)',
+          color: 'var(--rhine-lime)',
+        }}
+      >
+        <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--rhine-lime)' }} />
+        ON
+      </span>
+    </div>
+  );
+});
+
+interface NavItem {
+  id: AppView;
+  label: string;
+  icon: React.ComponentType<{ size?: number }>;
+  badge?: number;
+  badgeColor?: string;
+}
+
+export const TopNav: React.FC = () => {
+  const { settings, updateSettings, toggleTheme } = useSettings();
+  const {
+    activeView,
+    setActiveView,
+    notify,
+    setImportOpen,
+    setSearchOpen,
+    setShortcutsOpen,
+    setSettingsOpen,
+    themeConsoleOpen,
+    setThemeConsoleOpen,
+  } = useUI();
+  const { dueQuestionIds, wrongCount, todayActivity, backupOverdue } = useProgress();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: '仪表盘', icon: LayoutDashboard },
@@ -235,45 +260,8 @@ export const TopNav: React.FC = () => {
             </span>
           </button>
 
-          {/* Live Digital Telemetry Clock + ON indicator */}
-          <div
-            className="hidden items-center gap-2 border-l pl-2.5 xl:flex"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <span className="flex items-baseline gap-0.5 font-mono-code leading-none" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {clock.hm}
-              </span>
-              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                {clock.ss}
-              </span>
-            </span>
-            <span className="flex items-center gap-1 rounded-[1px] border px-1 py-0.5 font-mono-code text-[9px] font-bold" style={{ borderColor: 'var(--rhine-lime)', background: 'var(--rhine-lime-soft)', color: 'var(--rhine-lime)' }}>
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--rhine-lime)' }} />
-              ON
-            </span>
-          </div>
-
-          {/* Tablet / AGY Sync Button (only when connected to local sync server) */}
-          {syncConnected && (
-            <button
-              type="button"
-              onClick={() => setSyncModalOpen(true)}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
-              style={{
-                borderColor: 'var(--easy)',
-                color: 'var(--text-secondary)',
-              }}
-              title="平板局域网访问与 Antigravity 实时同步"
-            >
-              <Smartphone size={14} />
-              <span className="hidden lg:inline">平板 / AGY</span>
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ background: 'var(--success)' }}
-              />
-            </button>
-          )}
+          {/* Live Digital Telemetry Clock + ON indicator (isolated to prevent navbar re-renders) */}
+          <LiveClock />
 
           {/* Search button */}
           <button

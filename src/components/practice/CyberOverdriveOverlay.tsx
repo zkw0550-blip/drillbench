@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useApp } from '../../store/AppContext';
+import { useSettings } from '../../store/AppContext';
 import { subscribeCyberFx, type CyberFxEvent } from '../../lib/cyberFx';
 
 export const CyberOverdriveOverlay: React.FC = () => {
-  const { settings } = useApp();
+  const { settings } = useSettings();
   const [activeEvent, setActiveEvent] = useState<CyberFxEvent | null>(null);
 
   useEffect(() => {

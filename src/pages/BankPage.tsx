@@ -14,12 +14,6 @@ import {
 } from 'lucide-react';
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
-import {
-  exportToCsv,
-  exportToExcel,
-  exportToJson,
-  exportToMarkdown,
-} from '../lib/parsers/structuredParser';
 import { stripMarkdownPreview } from '../lib/utils';
 import { DifficultyBadge, StatusIcon, TypeBadge } from '../components/common/Badges';
 
@@ -150,18 +144,23 @@ export const BankPage: React.FC = () => {
                 onMouseLeave={() => setExportMenuOpen(false)}
               >
                 {[
-                  { label: '导出 JSON', fn: () => exportToJson(exportTarget) },
-                  { label: '导出 Excel (.xlsx)', fn: () => exportToExcel(exportTarget) },
-                  { label: '导出 CSV', fn: () => exportToCsv(exportTarget) },
-                  { label: '导出 Markdown', fn: () => exportToMarkdown(exportTarget) },
+                  { label: '导出 JSON', format: 'json' as const },
+                  { label: '导出 Excel (.xlsx)', format: 'xlsx' as const },
+                  { label: '导出 CSV', format: 'csv' as const },
+                  { label: '导出 Markdown', format: 'md' as const },
                 ].map((opt) => (
                   <button
                     key={opt.label}
                     type="button"
                     onClick={() => {
-                      opt.fn();
                       setExportMenuOpen(false);
-                      notify(`已导出 ${exportTarget.length} 道题目`, 'success');
+                      void import('../lib/parsers/structuredParser').then((m) => {
+                        if (opt.format === 'json') m.exportToJson(exportTarget);
+                        else if (opt.format === 'xlsx') m.exportToExcel(exportTarget);
+                        else if (opt.format === 'csv') m.exportToCsv(exportTarget);
+                        else m.exportToMarkdown(exportTarget);
+                        notify(`已导出 ${exportTarget.length} 道题目`, 'success');
+                      });
                     }}
                     className="block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--bg-hover)]"
                   >

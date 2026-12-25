@@ -7,9 +7,9 @@ import { evaluateAnswer } from '../lib/scoring';
 import { emitCyberFx, playCyberSfx } from '../lib/cyberFx';
 import {
   buildReviewSessionRecord,
-  clearActiveReviewSession,
-  loadActiveReviewSession,
-  saveActiveReviewSession,
+  clearActiveReviewSessionAsync,
+  loadActiveReviewSessionAsync,
+  saveActiveReviewSessionAsync,
 } from '../lib/sessionPersistence';
 import { generateId } from '../lib/utils';
 import { QuestionCard } from '../components/practice/QuestionCard';
@@ -27,11 +27,12 @@ export const ReviewPage: React.FC = () => {
     toggleBookmark,
     setWrongBookStatus,
     setMistakeReason,
+    confusionPairs,
+    addConfusionPair,
     updateNote,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
-    reportActiveQuestion,
     notify,
   } = useApp();
 
@@ -57,16 +58,21 @@ export const ReviewPage: React.FC = () => {
     if (restoredRef.current || questions.length === 0) return;
     restoredRef.current = true;
     const validIds = new Set(questions.map((q) => q.id));
-    const saved = loadActiveReviewSession(validIds);
-    if (!saved) return;
-    sessionIdRef.current = saved.sessionId;
-    startedAtRef.current = saved.startedAt;
-    initialTotalRef.current = saved.initialTotal;
-    gradedItemsRef.current = saved.items;
-    queueIdsRef.current = saved.queueIds;
-    setQueueIds(saved.queueIds);
-    setReviewedTodayInSession(saved.reviewedCount);
-    setReviewing(true);
+    let cancelled = false;
+    void loadActiveReviewSessionAsync(validIds).then((saved) => {
+      if (cancelled || !saved) return;
+      sessionIdRef.current = saved.sessionId;
+      startedAtRef.current = saved.startedAt;
+      initialTotalRef.current = saved.initialTotal;
+      gradedItemsRef.current = saved.items;
+      queueIdsRef.current = saved.queueIds;
+      setQueueIds(saved.queueIds);
+      setReviewedTodayInSession(saved.reviewedCount);
+      setReviewing(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [questions]);
 
   const forecast = useMemo(
@@ -108,7 +114,7 @@ export const ReviewPage: React.FC = () => {
     setReviewedTodayInSession(0);
     setReviewing(true);
 
-    saveActiveReviewSession({
+    void saveActiveReviewSessionAsync({
       version: 1,
       sessionId: nextSessionId,
       title: '间隔重复复习',
@@ -124,20 +130,6 @@ export const ReviewPage: React.FC = () => {
   const currentQuestion = reviewing
     ? questions.find((q) => q.id === queueIds[0])
     : undefined;
-
-  // Auto-sync active review card to local Antigravity workspace file
-  useEffect(() => {
-    if (!reviewing || !currentQuestion) return;
-    void reportActiveQuestion({
-      question: currentQuestion,
-      mode: 'review',
-      userAnswer: selected.length > 0 ? selected : undefined,
-      submitted,
-      revealed,
-      includeAnswer: submitted || revealed,
-      defaultPreset: 'explain',
-    });
-  }, [reviewing, currentQuestion, selected, submitted, revealed, reportActiveQuestion]);
 
   const handleGrade = (rating: SRSRating) => {
     if (!currentQuestion) return;
@@ -185,10 +177,10 @@ export const ReviewPage: React.FC = () => {
     setRevealed(false);
 
     if (rest.length === 0) {
-      clearActiveReviewSession();
+      void clearActiveReviewSessionAsync();
       notify('今日复习已完成，记录已自动保存至「历史」', 'success');
     } else {
-      saveActiveReviewSession({
+      void saveActiveReviewSessionAsync({
         version: 1,
         sessionId: sessionIdRef.current,
         title: '间隔重复复习',
@@ -298,7 +290,7 @@ export const ReviewPage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              clearActiveReviewSession();
+              void clearActiveReviewSessionAsync();
               setReviewing(false);
             }}
             className="db-btn-ghost px-3 py-1 text-xs"
@@ -316,6 +308,8 @@ export const ReviewPage: React.FC = () => {
           cyberMode={settings.cyberPracticeMode}
           swipeEnabled={settings.swipeNavEnabled}
           onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
+          confusionPairs={confusionPairs}
+          onSaveConfusionPair={addConfusionPair}
           selectedAnswer={selected}
           submitted={submitted}
           revealed={revealed}
@@ -397,7 +391,7 @@ export const ReviewPage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              clearActiveReviewSession();
+              void clearActiveReviewSessionAsync();
               setReviewing(false);
             }}
             className="db-btn-primary px-5 py-2 text-xs"

@@ -16,11 +16,12 @@ export const RecitePage: React.FC = () => {
     clearLaunchIntent,
     toggleBookmark,
     setWrongBookStatus,
+    confusionPairs,
+    addConfusionPair,
     updateNote,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
-    reportActiveQuestion,
     notify,
   } = useApp();
 
@@ -74,18 +75,6 @@ export const RecitePage: React.FC = () => {
   const safeIdx = Math.min(index, Math.max(0, list.length - 1));
   const currentQ = list[safeIdx];
   const isRevealed = !maskAnswers || (currentQ ? revealedIds.has(currentQ.id) : false);
-
-  // Auto-sync active recite question to local Antigravity workspace file
-  useEffect(() => {
-    if (!currentQ) return;
-    void reportActiveQuestion({
-      question: currentQ,
-      mode: 'recite',
-      revealed: isRevealed,
-      includeAnswer: isRevealed,
-      defaultPreset: 'explain',
-    });
-  }, [currentQ, isRevealed, reportActiveQuestion]);
 
   const toggleRevealCurrent = () => {
     if (!currentQ) return;
@@ -287,6 +276,8 @@ export const RecitePage: React.FC = () => {
               notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
             }}
             onEditQuestion={() => openEditQuestionEditor(currentQ)}
+            confusionPairs={confusionPairs}
+            onSaveConfusionPair={addConfusionPair}
             onSaveNote={(note) => {
               updateNote(currentQ.id, note);
               notify('笔记已保存', 'success');

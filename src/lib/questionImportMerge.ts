@@ -149,6 +149,7 @@ export function planQuestionImport(
           chapter: raw.chapter || matched.chapter,
           difficulty: raw.difficulty || matched.difficulty,
           tags: raw.tags.length > 0 ? raw.tags : matched.tags,
+          textbookRef: raw.textbookRef?.trim() || matched.textbookRef,
           source: raw.source || matched.source,
           updatedAt: now + idx,
         });

@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,17 +11,22 @@ import {
   EyeOff,
   Flag,
   NotebookPen,
+  Plus,
   RotateCcw,
   Sparkles,
   Star,
   XCircle,
   Zap,
 } from 'lucide-react';
-import type { MistakeReason, Question, QuestionProgress, SRSRating } from '../../types';
+import type { ConfusionPair, MistakeReason, Question, QuestionProgress, SRSRating } from '../../types';
 import { previewIntervals } from '../../lib/srs';
 import { evaluateAnswer } from '../../lib/scoring';
 import { questionHexTag } from '../../lib/cyberFx';
-import { MISTAKE_REASON_LIST } from '../../lib/mistakeInsights';
+import {
+  matchConfusionPairsForQuestion,
+  MISTAKE_REASON_LIST,
+} from '../../lib/mistakeInsights';
+import { extractTextbookRef, stripLeadingTextbookTag } from '../../lib/textbookRef';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
@@ -55,6 +62,8 @@ export interface QuestionCardProps {
   isHistoricalTrace?: boolean;
   onRedoQuestion?: () => void;
   onSetMistakeReason?: (reason: MistakeReason | undefined) => void;
+  confusionPairs?: ConfusionPair[];
+  onSaveConfusionPair?: (pair: Omit<ConfusionPair, 'id' | 'createdAt'>) => void;
   swipeEnabled?: boolean;
   cyberMode?: boolean;
   extraFooter?: React.ReactNode;
@@ -90,6 +99,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   isHistoricalTrace = false,
   onRedoQuestion,
   onSetMistakeReason,
+  confusionPairs,
+  onSaveConfusionPair,
   swipeEnabled = false,
   cyberMode = false,
   extraFooter,
@@ -97,12 +108,14 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   const [localNoteOpen, setLocalNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState(progress?.note ?? '');
   const [notePreview, setNotePreview] = useState(false);
+  const [showContrastManual, setShowContrastManual] = useState(false);
 
   const isNoteOpen = noteExpanded !== undefined ? noteExpanded : localNoteOpen;
   const toggleNote = onToggleNote ?? (() => setLocalNoteOpen((v) => !v));
 
   useEffect(() => {
     setNoteDraft(progress?.note ?? '');
+    setShowContrastManual(false);
   }, [question.id, progress?.note]);
 
   const showResult =
@@ -114,6 +127,26 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   const evalRes = submitted ? evaluateAnswer(question, selectedAnswer) : null;
   const srsPreview = mode === 'practice' || mode === 'review' ? previewIntervals(progress?.srs) : null;
+  const textbookRef = useMemo(
+    () => extractTextbookRef(question),
+    [question],
+  );
+  const explanationDisplay = useMemo(
+    () =>
+      textbookRef && question.explanation
+        ? stripLeadingTextbookTag(question.explanation) || question.explanation
+        : question.explanation,
+    [textbookRef, question.explanation],
+  );
+  const matchedConfusion = useMemo(
+    () =>
+      showResult
+        ? matchConfusionPairsForQuestion(question, confusionPairs ?? [], 2)
+        : [],
+    [showResult, question, confusionPairs],
+  );
+  const autoExpandConfusion = Boolean(evalRes && !evalRes.isCorrect && matchedConfusion.length > 0);
+  const showConfusionPanel = autoExpandConfusion || showContrastManual;
   const swipeHandlers = useHorizontalSwipe({
     enabled: Boolean(swipeEnabled && (onPrev || onNext)),
     onSwipeLeft: () => {
@@ -191,10 +224,10 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 background: 'var(--info-soft)',
                 color: 'var(--info)',
               }}
-              title="同步给 Antigravity 或发给 Gemini 解析 (G)"
+              title="发给 Gemini AI 助教解析 (G)"
             >
               <Sparkles size={13} />
-              <span className="hidden sm:inline">问 AI / AGY</span>
+              <span className="hidden sm:inline">问 Gemini</span>
             </button>
           )}
           {mode === 'exam' && onToggleFlag && (
@@ -592,17 +625,121 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   color: 'var(--text-primary)',
                 }}
               >
-                <div
-                  className={cn('mb-1 text-xs font-semibold', cyberMode && 'rhine-micro')}
-                  style={{ color: cyberMode ? '#00f0ff' : 'var(--text-secondary)' }}
-                >
-                  {cyberMode ? 'ANALYSIS // 解析' : '解析'}
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={cn('text-xs font-semibold', cyberMode && 'rhine-micro')}
+                    style={{ color: cyberMode ? '#00f0ff' : 'var(--text-secondary)' }}
+                  >
+                    {cyberMode ? 'ANALYSIS // 解析' : '解析'}
+                  </div>
+                  {textbookRef && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono-code text-[11px] font-semibold"
+                      style={{
+                        borderColor: 'var(--rhine-gold)',
+                        background: 'var(--medium-soft)',
+                        color: 'var(--rhine-gold)',
+                      }}
+                    >
+                      <BookOpen size={11} />
+                      {textbookRef}
+                    </span>
+                  )}
                 </div>
-                <RichContent content={question.explanation} />
+                <RichContent content={explanationDisplay} />
               </div>
             ) : (
-              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                暂无解析，可点击右上角编辑按钮补充解析，或记录到个人笔记。
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                <span>暂无解析，可点击右上角编辑按钮补充解析，或记录到个人笔记。</span>
+                {textbookRef && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono-code text-[11px] font-semibold"
+                    style={{
+                      borderColor: 'var(--rhine-gold)',
+                      background: 'var(--medium-soft)',
+                      color: 'var(--rhine-gold)',
+                    }}
+                  >
+                    <BookOpen size={11} />
+                    {textbookRef}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Auto-recommended Confusable Concept Contrast Cards */}
+            {matchedConfusion.length > 0 && (
+              <div
+                className="space-y-2 border-t pt-2.5"
+                style={{ borderColor: 'rgba(148, 163, 184, 0.2)' }}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--info)' }}>
+                    <ArrowLeftRight size={13} />
+                    易混概念对照推荐（{matchedConfusion.length}）
+                  </span>
+                  {!autoExpandConfusion && (
+                    <button
+                      type="button"
+                      onClick={() => setShowContrastManual((v) => !v)}
+                      className="text-[11px] underline"
+                      style={{ color: 'var(--info)' }}
+                    >
+                      {showConfusionPanel ? '收起' : '展开辨析'}
+                    </button>
+                  )}
+                </div>
+                {showConfusionPanel && (
+                  <div className="space-y-2">
+                    {matchedConfusion.map(({ pair, isUserSaved }) => (
+                      <div
+                        key={pair.id}
+                        className="rounded-[3px] border p-3 text-xs"
+                        style={{
+                          borderColor: isUserSaved ? 'var(--info)' : 'var(--border)',
+                          background: 'var(--bg-surface)',
+                        }}
+                      >
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
+                            <span>{pair.termA}</span>
+                            <span style={{ color: 'var(--info)' }}>vs</span>
+                            <span>{pair.termB}</span>
+                            <span
+                              className="rounded-[2px] px-1.5 py-0.5 text-[10px] font-medium"
+                              style={{
+                                background: isUserSaved ? 'var(--info-soft)' : 'var(--accent-soft)',
+                                color: isUserSaved ? 'var(--info)' : 'var(--accent)',
+                              }}
+                            >
+                              {isUserSaved ? '我的对照卡' : '高频推荐'}
+                            </span>
+                          </div>
+                          {!isUserSaved && onSaveConfusionPair && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSaveConfusionPair({
+                                  termA: pair.termA,
+                                  termB: pair.termB,
+                                  diffSummary: pair.diffSummary,
+                                  questionIds: [question.id],
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+                              style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                            >
+                              <Plus size={11} /> 收录到我的对照卡
+                            </button>
+                          )}
+                        </div>
+                        <div className="leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                          {pair.diffSummary}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -648,7 +785,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     color: 'var(--info)',
                   }}
                 >
-                  <Sparkles size={13} /> 让 Antigravity / Gemini 深度剖析本题
+                  <Sparkles size={13} /> 让 Gemini 深度剖析本题
                 </button>
               </div>
             )}
