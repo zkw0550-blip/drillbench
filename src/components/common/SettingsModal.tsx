@@ -34,6 +34,7 @@ export const SettingsModal: React.FC = () => {
     listCloudBackups,
     pushCloudBackup,
     pullCloudBackup,
+    cloudStatus,
     clearPracticeHistory,
     resetAllData,
     notify,
@@ -590,6 +591,35 @@ export const SettingsModal: React.FC = () => {
                     className="h-3.5 w-3.5 accent-[var(--accent)]"
                   />
                 </label>
+
+                {cloudStatus && (
+                  <div
+                    role="status"
+                    className="rounded-[2px] border px-2.5 py-2 text-[11px] leading-relaxed"
+                    style={{
+                      borderColor:
+                        cloudStatus.tone === 'error'
+                          ? 'var(--hard)'
+                          : cloudStatus.tone === 'success'
+                            ? 'var(--success)'
+                            : 'var(--info)',
+                      background:
+                        cloudStatus.tone === 'error'
+                          ? 'var(--hard-soft)'
+                          : cloudStatus.tone === 'success'
+                            ? 'var(--success-soft)'
+                            : 'var(--info-soft)',
+                      color:
+                        cloudStatus.tone === 'error'
+                          ? 'var(--hard)'
+                          : cloudStatus.tone === 'success'
+                            ? 'var(--success)'
+                            : 'var(--info)',
+                    }}
+                  >
+                    {cloudStatus.text}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
                   <span className="font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>

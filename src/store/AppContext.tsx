@@ -195,6 +195,7 @@ interface AppContextValue {
   listCloudBackups: () => Promise<{ ok: boolean; gists: CloudGistSummary[]; error?: string }>;
   pushCloudBackup: (silent?: boolean) => Promise<boolean>;
   pullCloudBackup: (opts?: { gistId?: string; mode?: 'merge' | 'replace' }) => Promise<boolean>;
+  cloudStatus: { tone: 'info' | 'success' | 'error'; text: string } | null;
   backupOverdue: boolean;
   resetAllData: () => Promise<void>;
 }
@@ -284,6 +285,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   syncConnectedRef.current = syncConnected;
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [cloudStatus, setCloudStatus] = useState<{
+    tone: 'info' | 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Mirror refs for synchronous reads inside callbacks
   const questionsRef = useRef(questions);
@@ -869,8 +874,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (silent = false): Promise<boolean> => {
       const cur = settingsRef.current;
       if (!cur.githubGistToken.trim()) {
-        if (!silent) notify('请先填写 GitHub Token（需勾选 gist 权限）', 'warning');
+        const msg = '请先填写 GitHub Token（需勾选 gist 权限）';
+        if (!silent) {
+          setCloudStatus({ tone: 'error', text: msg });
+          notify(msg, 'warning');
+        }
         return false;
+      }
+      if (!silent) {
+        setCloudStatus({ tone: 'info', text: '正在上传至 GitHub 私有云 Gist…' });
       }
       const res = await pushBackupToGitHubGist({
         token: cur.githubGistToken,
@@ -878,10 +890,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         payload: buildBackupPayload(),
       });
       if (!res.ok) {
-        if (!silent) notify(res.error || '云端备份失败', 'error');
+        const msg = res.error || '云端备份失败';
+        if (!silent) {
+          setCloudStatus({ tone: 'error', text: msg });
+          notify(msg, 'error');
+        }
         return false;
       }
       const now = res.updatedAt ?? Date.now();
+      const boundId = res.gistId || cur.githubGistId;
       setSettings((prev) => {
         const next: AppSettings = {
           ...prev,
@@ -893,7 +910,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       if (!silent) {
-        notify(`已同步至私有云 Gist（ID: ${res.gistId || cur.githubGistId}）`, 'success');
+        const msg = `已同步至私有云 Gist（ID: ${boundId}）`;
+        setCloudStatus({ tone: 'success', text: msg });
+        notify(msg, 'success');
       }
       return true;
     },
@@ -1077,7 +1096,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const listCloudBackups = useCallback(async () => {
-    return listDrillBenchGists(settingsRef.current.githubGistToken);
+    setCloudStatus({ tone: 'info', text: '正在查询 GitHub 私有云存档…' });
+    const res = await listDrillBenchGists(settingsRef.current.githubGistToken);
+    if (!res.ok) {
+      setCloudStatus({ tone: 'error', text: res.error || '查询云端存档失败' });
+    } else if (res.gists.length === 0) {
+      setCloudStatus({ tone: 'info', text: '当前 Token 下未找到 DrillBench 云端存档' });
+    } else {
+      setCloudStatus({
+        tone: 'success',
+        text: `找到 ${res.gists.length} 份云端存档，点击列表项即可切换绑定`,
+      });
+    }
+    return res;
   }, []);
 
   const pullCloudBackup = useCallback(
@@ -1085,21 +1116,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cur = settingsRef.current;
       let targetGistId = (opts?.gistId ?? cur.githubGistId).trim();
 
+      setCloudStatus({ tone: 'info', text: '正在从 GitHub 私有云拉取备份…' });
+
       if (!targetGistId && cur.githubGistToken.trim()) {
         const found = await listDrillBenchGists(cur.githubGistToken);
         if (!found.ok) {
-          notify(found.error || '无法查询云端备份列表', 'error');
+          const msg = found.error || '无法查询云端备份列表';
+          setCloudStatus({ tone: 'error', text: msg });
+          notify(msg, 'error');
           return false;
         }
         if (found.gists.length === 0) {
-          notify('当前 GitHub Token 下未找到任何 DrillBench 云端存档', 'warning');
+          const msg = '当前 GitHub Token 下未找到任何 DrillBench 云端存档';
+          setCloudStatus({ tone: 'error', text: msg });
+          notify(msg, 'warning');
           return false;
         }
         targetGistId = found.gists[0].id;
       }
 
       if (!targetGistId) {
-        notify('请先填写 Gist ID，或填写 Token 后点击「查找云端存档」', 'warning');
+        const msg = '请先填写 Gist ID，或填写 Token 后点击「查找云端存档」';
+        setCloudStatus({ tone: 'error', text: msg });
+        notify(msg, 'warning');
         return false;
       }
 
@@ -1108,11 +1147,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gistId: targetGistId,
       });
       if (!res.ok || !res.jsonText) {
-        notify(res.error || '云端拉取失败', 'error');
+        const msg = res.error || '云端拉取失败';
+        setCloudStatus({ tone: 'error', text: msg });
+        notify(msg, 'error');
         return false;
       }
       try {
-        await importFullBackup(res.jsonText, opts?.mode ?? 'merge');
+        const mode = opts?.mode ?? 'merge';
+        await importFullBackup(res.jsonText, mode);
         const now = res.updatedAt ?? Date.now();
         setSettings((prev) => {
           const next: AppSettings = {
@@ -1124,9 +1166,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saveSettings(next);
           return next;
         });
+        setCloudStatus({
+          tone: 'success',
+          text:
+            mode === 'merge'
+              ? `拉取并合并成功：当前共 ${questionsRef.current.length} 道题 · ${recordsRef.current.length} 条记录`
+              : `拉取并覆盖成功：当前共 ${questionsRef.current.length} 道题 · ${recordsRef.current.length} 条记录`,
+        });
         return true;
       } catch (err) {
-        notify(err instanceof Error ? err.message : '解析云端备份失败', 'error');
+        const msg = err instanceof Error ? err.message : '解析云端备份失败';
+        setCloudStatus({ tone: 'error', text: msg });
+        notify(msg, 'error');
         return false;
       }
     },
@@ -1289,6 +1340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     listCloudBackups,
     pushCloudBackup,
     pullCloudBackup,
+    cloudStatus,
     backupOverdue,
     resetAllData,
   };

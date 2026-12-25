@@ -8,6 +8,106 @@ import type {
 } from '../types';
 
 export const GIST_BACKUP_FILENAME = 'drillbench-backup.json';
+export const GIST_CHUNK_THRESHOLD = 750_000;
+export const GIST_CHUNK_SIZE = 650_000;
+
+const PART_FILE_RE = /^drillbench-backup\.part\d+\.txt$/;
+
+function partFilename(index: number): string {
+  return `drillbench-backup.part${index}.txt`;
+}
+
+function getUtf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function splitIntoUtf8Chunks(text: string, maxBytes: number): string[] {
+  if (maxBytes <= 0) return [text];
+  const chunks: string[] = [];
+  let start = 0;
+  let bytes = 0;
+  let i = 0;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    let charUnits = 1;
+    let charBytes = 1;
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        charUnits = 2;
+        charBytes = 4;
+      }
+    } else if (code >= 0x800) {
+      charBytes = 3;
+    } else if (code >= 0x80) {
+      charBytes = 2;
+    }
+    if (i > start && bytes + charBytes > maxBytes) {
+      chunks.push(text.slice(start, i));
+      start = i;
+      bytes = 0;
+    }
+    bytes += charBytes;
+    i += charUnits;
+  }
+  if (start < text.length) {
+    chunks.push(text.slice(start));
+  }
+  return chunks;
+}
+
+interface ChunkManifest {
+  __drillbenchChunks: true;
+  count: number;
+  totalLength?: number;
+}
+
+function isChunkManifest(value: unknown): value is ChunkManifest {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as Record<string, unknown>).__drillbenchChunks === true &&
+    typeof (value as Record<string, unknown>).count === 'number' &&
+    Number.isInteger((value as Record<string, unknown>).count) &&
+    ((value as Record<string, unknown>).count as number) > 0
+  );
+}
+
+interface GistFileEntry {
+  content?: string;
+  truncated?: boolean;
+  raw_url?: string;
+  size?: number;
+}
+
+async function readGistFileContent(
+  file: GistFileEntry,
+): Promise<{ ok: true; content: string } | { ok: false; error: string }> {
+  if (file.content && !file.truncated) {
+    return { ok: true, content: file.content };
+  }
+  if (file.raw_url) {
+    try {
+      // Never send Authorization header to gist.githubusercontent.com —
+      // it triggers a CORS preflight rejection and causes TypeError: Failed to fetch.
+      const rawRes = await fetch(file.raw_url, { cache: 'no-store' });
+      if (!rawRes.ok) {
+        return {
+          ok: false,
+          error: `读取大文件备份失败（HTTP ${rawRes.status}）。请刷新平板后重新上传一次以切换为分片直传格式`,
+        };
+      }
+      return { ok: true, content: await rawRes.text() };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : '网络请求被拦截';
+      return {
+        ok: false,
+        error: `读取大文件备份失败（${detail}）。若网络无法访问 gist.githubusercontent.com，请刷新平板后重新上传一次，新版会自动分片直传绕开该地址`,
+      };
+    }
+  }
+  return { ok: false, error: '云端备份文件内容为空' };
+}
 
 export function detectDeviceLabel(): string {
   try {
@@ -107,13 +207,26 @@ export async function pushBackupToGitHubGist(opts: {
   const deviceLabel = detectDeviceLabel();
   const description = `DrillBench Backup [${deviceLabel} · ${safePayload.questions.length}题 · ${safePayload.records.length}记录]`;
 
+  const serialized = JSON.stringify(safePayload);
+  const files: Record<string, { content: string }> = {};
+  if (getUtf8ByteLength(serialized) <= GIST_CHUNK_THRESHOLD) {
+    files[GIST_BACKUP_FILENAME] = { content: serialized };
+  } else {
+    const chunks = splitIntoUtf8Chunks(serialized, GIST_CHUNK_SIZE);
+    const manifest: ChunkManifest = {
+      __drillbenchChunks: true,
+      count: chunks.length,
+      totalLength: serialized.length,
+    };
+    files[GIST_BACKUP_FILENAME] = { content: JSON.stringify(manifest) };
+    chunks.forEach((chunk, idx) => {
+      files[partFilename(idx)] = { content: chunk };
+    });
+  }
+
   const body: Record<string, unknown> = {
     description,
-    files: {
-      [GIST_BACKUP_FILENAME]: {
-        content: JSON.stringify(safePayload, null, 2),
-      },
-    },
+    files,
   };
   if (!gistId) {
     body.public = false;
@@ -182,13 +295,20 @@ export async function listDrillBenchGists(tokenInput: string): Promise<GistListR
 
     const gists: CloudGistSummary[] = [];
     for (const item of Array.isArray(items) ? items : []) {
-      const file = item.files?.[GIST_BACKUP_FILENAME];
-      if (!item.id || !file) continue;
+      const files = item.files;
+      const primaryFile = files?.[GIST_BACKUP_FILENAME];
+      if (!item.id || !files || !primaryFile) continue;
+      let totalSize = 0;
+      for (const [name, entry] of Object.entries(files)) {
+        if ((name === GIST_BACKUP_FILENAME || PART_FILE_RE.test(name)) && typeof entry?.size === 'number') {
+          totalSize += entry.size;
+        }
+      }
       gists.push({
         id: item.id,
         description: (item.description ?? '').trim() || 'DrillBench 私有云备份',
         updatedAt: item.updated_at ? Date.parse(item.updated_at) || 0 : 0,
-        sizeBytes: typeof file.size === 'number' ? file.size : 0,
+        sizeBytes: totalSize,
         htmlUrl: item.html_url,
       });
     }
@@ -230,7 +350,7 @@ export async function pullBackupFromGitHubGist(opts: {
     }
     const data = (await res.json()) as {
       updated_at?: string;
-      files?: Record<string, { content?: string; truncated?: boolean; raw_url?: string }>;
+      files?: Record<string, GistFileEntry>;
     };
     const file =
       data.files?.[GIST_BACKUP_FILENAME] ??
@@ -239,26 +359,39 @@ export async function pullBackupFromGitHubGist(opts: {
       return { ok: false, error: `Gist 中未找到 ${GIST_BACKUP_FILENAME}` };
     }
 
-    let content = file.content ?? '';
-    if ((!content || file.truncated) && file.raw_url) {
-      const rawRes = await fetch(file.raw_url, {
-        cache: 'no-store',
-        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
-      });
-      if (!rawRes.ok) {
-        return { ok: false, error: `读取大文件备份失败（HTTP ${rawRes.status}）` };
-      }
-      content = await rawRes.text();
+    const primaryRes = await readGistFileContent(file);
+    if (!primaryRes.ok) {
+      return { ok: false, error: primaryRes.error };
     }
 
-    const parsed = JSON.parse(content) as Partial<BackupPayload>;
-    if (!parsed || !Array.isArray(parsed.questions)) {
+    let finalJsonText = primaryRes.content;
+    let parsed: unknown = JSON.parse(finalJsonText);
+
+    if (isChunkManifest(parsed)) {
+      const parts: string[] = [];
+      for (let i = 0; i < parsed.count; i += 1) {
+        const partName = partFilename(i);
+        const partEntry = data.files?.[partName];
+        if (!partEntry) {
+          return { ok: false, error: `云端分片备份不完整（缺少 ${partName}）` };
+        }
+        const partRes = await readGistFileContent(partEntry);
+        if (!partRes.ok) {
+          return { ok: false, error: partRes.error };
+        }
+        parts.push(partRes.content);
+      }
+      finalJsonText = parts.join('');
+      parsed = JSON.parse(finalJsonText);
+    }
+
+    if (!parsed || !Array.isArray((parsed as Partial<BackupPayload>).questions)) {
       return { ok: false, error: '云端文件不是有效的 DrillBench 备份格式' };
     }
 
     return {
       ok: true,
-      jsonText: content,
+      jsonText: finalJsonText,
       updatedAt: data.updated_at ? Date.parse(data.updated_at) || Date.now() : Date.now(),
     };
   } catch (err) {

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GIST_BACKUP_FILENAME,
+  GIST_CHUNK_SIZE,
+  GIST_CHUNK_THRESHOLD,
   listDrillBenchGists,
   mergeBackupPayloads,
   pullBackupFromGitHubGist,
@@ -81,7 +83,9 @@ describe('cloudBackup', () => {
     const postBody = JSON.parse(postInit.body as string);
     expect(postBody.public).toBe(false);
     expect(postBody.description).toContain('DrillBench Backup');
-    const innerPost = JSON.parse(postBody.files[GIST_BACKUP_FILENAME].content) as BackupPayload;
+    const innerPostText = postBody.files[GIST_BACKUP_FILENAME].content as string;
+    expect(innerPostText).not.toContain('\n  ');
+    const innerPost = JSON.parse(innerPostText) as BackupPayload;
     expect(innerPost.settings?.geminiApiKey).toBe('');
     expect(innerPost.settings?.githubGistToken).toBe('');
 
@@ -100,7 +104,7 @@ describe('cloudBackup', () => {
     expect('public' in patchBody).toBe(false);
   });
 
-  it('lists only DrillBench Gists sorted newest first', async () => {
+  it('lists only DrillBench Gists sorted newest first and sums chunk part sizes', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => [
@@ -120,7 +124,12 @@ describe('cloudBackup', () => {
           id: 'pad_gist',
           description: 'DrillBench Backup [Android/平板 · 784题 · 15记录]',
           updated_at: '2026-12-25T10:00:00Z',
-          files: { [GIST_BACKUP_FILENAME]: { size: 420000 } },
+          files: {
+            [GIST_BACKUP_FILENAME]: { size: 58 },
+            'drillbench-backup.part0.txt': { size: 600000 },
+            'drillbench-backup.part1.txt': { size: 320000 },
+            'unrelated.txt': { size: 9999 },
+          },
         },
       ],
     });
@@ -129,10 +138,10 @@ describe('cloudBackup', () => {
     const res = await listDrillBenchGists('ghp_abc');
     expect(res.ok).toBe(true);
     expect(res.gists.map((g) => g.id)).toEqual(['pad_gist', 'pc_gist']);
-    expect(res.gists[0].sizeBytes).toBe(420000);
+    expect(res.gists[0].sizeBytes).toBe(920058);
   });
 
-  it('pulls and validates Gist backup JSON with cache no-store and raw_url fallback', async () => {
+  it('pulls and validates Gist backup JSON with cache no-store and headerless raw_url fallback', async () => {
     const validJson = JSON.stringify(makePayload());
     const fetchMock = vi
       .fn()
@@ -160,6 +169,68 @@ describe('cloudBackup', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][1].cache).toBe('no-store');
     expect(fetchMock.mock.calls[1][1].cache).toBe('no-store');
+    expect(fetchMock.mock.calls[1][1].headers).toBeUndefined();
+  });
+
+  it('chunks large backups (> threshold) on upload and reassembles them inline on pull', async () => {
+    const bigText = 'x'.repeat(GIST_CHUNK_THRESHOLD + 50_000);
+    const bigPayload = makePayload({
+      questions: [
+        {
+          ...makePayload().questions[0],
+          explanation: bigText,
+        },
+      ],
+    });
+
+    let capturedFiles: Record<string, { content: string }> = {};
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const parsedBody = JSON.parse(init.body as string) as {
+          files: Record<string, { content: string }>;
+        };
+        capturedFiles = parsedBody.files;
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'chunked_gist',
+            html_url: 'https://gist.github.com/chunked_gist',
+            updated_at: '2026-12-25T02:00:00Z',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          updated_at: '2026-12-25T02:00:00Z',
+          files: capturedFiles,
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pushRes = await pushBackupToGitHubGist({ token: 'ghp_abc', payload: bigPayload });
+    expect(pushRes.ok).toBe(true);
+
+    const manifest = JSON.parse(capturedFiles[GIST_BACKUP_FILENAME].content) as {
+      __drillbenchChunks: boolean;
+      count: number;
+    };
+    expect(manifest.__drillbenchChunks).toBe(true);
+    expect(manifest.count).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < manifest.count; i += 1) {
+      expect(capturedFiles[`drillbench-backup.part${i}.txt`].content.length).toBeLessThanOrEqual(
+        GIST_CHUNK_SIZE,
+      );
+    }
+
+    const pullRes = await pullBackupFromGitHubGist({ token: 'ghp_abc', gistId: 'chunked_gist' });
+    expect(pullRes.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const roundTrip = JSON.parse(pullRes.jsonText!) as BackupPayload;
+    expect(roundTrip.questions[0].explanation).toBe(bigText);
+    expect(roundTrip.settings?.geminiApiKey).toBe('');
+    expect(roundTrip.settings?.githubGistToken).toBe('');
   });
 
   it('smartly merges local (PC) and remote (Tablet) backups without losing either side', () => {
