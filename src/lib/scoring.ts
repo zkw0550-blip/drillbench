@@ -225,3 +225,121 @@ export function computeWeaknessStats(
     difficultyStats,
   };
 }
+
+export interface ChapterMasteryStat {
+  name: string;
+  questionIds: string[];
+  totalQuestions: number;
+  attemptedQuestions: number;
+  masteredQuestions: number;
+  wrongBookCount: number;
+  totalAttempts: number;
+  correctAttempts: number;
+  accuracy: number; // -1 if unattempted, else 0..100
+  coveragePct: number; // 0..100
+  masteryScore: number; // 0..100 blended accuracy + coverage + recency
+  isWeak: boolean;
+}
+
+export function computeChapterMastery(
+  questions: Question[],
+  progressMap: Record<string, QuestionProgress>,
+): ChapterMasteryStat[] {
+  if (questions.length === 0) return [];
+  const groups = new Map<string, Question[]>();
+  for (const q of questions) {
+    const key = q.chapter.trim() || q.subject.trim() || '综合章节';
+    const list = groups.get(key);
+    if (list) list.push(q);
+    else groups.set(key, [q]);
+  }
+
+  const out: ChapterMasteryStat[] = Array.from(groups.entries()).map(([name, list]) => {
+    let attemptedQuestions = 0;
+    let masteredQuestions = 0;
+    let wrongBookCount = 0;
+    let totalAttempts = 0;
+    let correctAttempts = 0;
+
+    for (const q of list) {
+      const p = progressMap[q.id];
+      if (p && p.attempts > 0) {
+        attemptedQuestions += 1;
+        totalAttempts += p.attempts;
+        correctAttempts += p.correctCount;
+        if (p.lastResult === 'correct') masteredQuestions += 1;
+      }
+      if (p?.inWrongBook) wrongBookCount += 1;
+    }
+
+    const accuracy =
+      totalAttempts > 0 ? Math.round((correctAttempts / totalAttempts) * 100) : -1;
+    const coveragePct =
+      list.length > 0 ? Math.round((attemptedQuestions / list.length) * 100) : 0;
+    const masteredPct =
+      list.length > 0 ? Math.round((masteredQuestions / list.length) * 100) : 0;
+    const masteryScore =
+      accuracy >= 0 ? Math.round(accuracy * 0.65 + masteredPct * 0.35) : 0;
+    const isWeak =
+      attemptedQuestions > 0 && (accuracy < 75 || wrongBookCount >= 2 || masteryScore < 65);
+
+    return {
+      name,
+      questionIds: list.map((q) => q.id),
+      totalQuestions: list.length,
+      attemptedQuestions,
+      masteredQuestions,
+      wrongBookCount,
+      totalAttempts,
+      correctAttempts,
+      accuracy,
+      coveragePct,
+      masteryScore,
+      isWeak,
+    };
+  });
+
+  // Sort weakest attempted chapters first, then unattempted alphabetically
+  out.sort((a, b) => {
+    if (a.isWeak !== b.isWeak) return a.isWeak ? -1 : 1;
+    const aAtt = a.attemptedQuestions > 0 ? 0 : 1;
+    const bAtt = b.attemptedQuestions > 0 ? 0 : 1;
+    if (aAtt !== bAtt) return aAtt - bAtt;
+    if (aAtt === 0 && a.masteryScore !== b.masteryScore) return a.masteryScore - b.masteryScore;
+    if (b.wrongBookCount !== a.wrongBookCount) return b.wrongBookCount - a.wrongBookCount;
+    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+  });
+
+  return out;
+}
+
+export function getWeakChapterQuestionIds(
+  chapters: ChapterMasteryStat[],
+  progressMap: Record<string, QuestionProgress>,
+): string[] {
+  const weakChapters = chapters.filter((c) => c.isWeak);
+  const targetChapters =
+    weakChapters.length > 0
+      ? weakChapters
+      : chapters.filter((c) => c.attemptedQuestions > 0 && c.accuracy < 90).slice(0, 1);
+
+  if (targetChapters.length === 0) return [];
+
+  const seen = new Set<string>();
+  const prioritizedWrong: string[] = [];
+  const rest: string[] = [];
+
+  for (const ch of targetChapters) {
+    for (const id of ch.questionIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const p = progressMap[id];
+      if (p?.inWrongBook || p?.lastResult === 'wrong') {
+        prioritizedWrong.push(id);
+      } else {
+        rest.push(id);
+      }
+    }
+  }
+  return [...prioritizedWrong, ...rest];
+}

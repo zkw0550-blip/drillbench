@@ -309,9 +309,9 @@ const MATRIX_PALETTE = [
   'var(--ink-invert-bg)',
   'var(--rhine-taupe)',
   'var(--rhine-lime)',
+  '#8b5cf6',
   'var(--accent)',
-  'var(--info)',
-  '#6e737b',
+  '#64748b',
 ];
 
 function summarizeGroup(

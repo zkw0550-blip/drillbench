@@ -26,6 +26,7 @@ export const RhineBackdrop: React.FC = () => {
       <CyberMatrixStage
         showAmbientGlow={showAmbientGlow}
         showWatermark={showWatermark}
+        intensity={settings.cyberIntensity}
       />
     );
   }

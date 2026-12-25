@@ -97,8 +97,6 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
@@ -404,7 +402,7 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
     resize();
     const ro = new ResizeObserver(() => {
       resize();
-      if (reducedMotion) drawFrame(1800);
+      drawFrame(performance.now());
     });
     ro.observe(container);
     document.addEventListener('visibilitychange', onVisibility);

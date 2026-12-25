@@ -52,6 +52,7 @@ export const TopNav: React.FC = () => {
     setThemeConsoleOpen,
     setSyncModalOpen,
     syncConnected,
+    backupOverdue,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [clock, setClock] = useState(() => {
@@ -156,13 +157,13 @@ export const TopNav: React.FC = () => {
                   Drill<span className="rhine-dot-period">Bench</span>
                 </span>
               </span>
-              <span className="rhine-micro mt-0.5 text-[8px]" style={{ color: 'var(--text-muted)' }}>
+              <span className="rhine-micro mt-0.5 hidden text-[8px] sm:block" style={{ color: 'var(--text-muted)' }}>
                 {settings.cyberPracticeMode ? 'NIGHT CITY // CYBER OS' : 'PERSONAL TERMINAL / 01'}
               </span>
             </span>
           </button>
 
-          <nav className="hidden items-center gap-0.5 xl:flex">
+          <nav className="hidden items-center gap-0.5 2xl:flex">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.id;
@@ -258,7 +259,7 @@ export const TopNav: React.FC = () => {
             <button
               type="button"
               onClick={() => setSyncModalOpen(true)}
-              className="flex h-8 items-center gap-1.5 rounded-[3px] border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
               style={{
                 borderColor: 'var(--easy)',
                 color: 'var(--text-secondary)',
@@ -266,7 +267,7 @@ export const TopNav: React.FC = () => {
               title="平板局域网访问与 Antigravity 实时同步"
             >
               <Smartphone size={14} />
-              <span className="hidden md:inline">平板 / AGY</span>
+              <span className="hidden lg:inline">平板 / AGY</span>
               <span
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ background: 'var(--success)' }}
@@ -278,13 +279,13 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex h-8 items-center gap-1.5 rounded-[3px] border px-2.5 text-xs transition-colors hover:bg-[var(--bg-hover)]"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] border px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] sm:px-2.5"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             title="全局搜索题目 (Ctrl+K)"
           >
             <Search size={14} />
-            <span className="hidden sm:inline">搜索</span>
-            <kbd className="hidden md:inline-flex" style={{ height: '1.1rem', fontSize: '0.62rem' }}>
+            <span className="hidden md:inline">搜索</span>
+            <kbd className="hidden lg:inline-flex" style={{ height: '1.1rem', fontSize: '0.62rem' }}>
               ⌘K
             </kbd>
           </button>
@@ -304,7 +305,7 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setShortcutsOpen(true)}
-            className="hidden h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)] sm:flex"
+            className="hidden h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)] md:flex"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             title="快捷键说明 (?)"
           >
@@ -368,18 +369,24 @@ export const TopNav: React.FC = () => {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
-            style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-            title="设置与数据备份"
+            className="relative flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: backupOverdue ? 'var(--accent)' : 'var(--border)', color: 'var(--text-secondary)' }}
+            title={backupOverdue ? '设置与数据备份（建议及时备份！）' : '设置与数据备份'}
           >
             <Settings size={15} />
+            {backupOverdue && (
+              <span
+                className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full"
+                style={{ background: 'var(--accent)', boxShadow: '0 0 6px var(--accent)' }}
+              />
+            )}
           </button>
 
           {/* Mobile/Tablet menu button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex h-8 w-8 items-center justify-center rounded-[3px] border xl:hidden"
+            className="flex h-8 w-8 items-center justify-center rounded-[3px] border 2xl:hidden"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             aria-label="展开导航菜单"
           >
@@ -388,9 +395,9 @@ export const TopNav: React.FC = () => {
         </div>
       </div>
 
-      {/* Tablet / Split-screen Quick Nav Strip (visible below xl) */}
+      {/* Responsive Quick Nav Strip (visible below 2xl to prevent overlap on 1280px/tablets) */}
       <div
-        className="border-t xl:hidden"
+        className="border-t 2xl:hidden"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
       >
         <div className="flex items-center gap-1 overflow-x-auto px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -431,7 +438,7 @@ export const TopNav: React.FC = () => {
       {/* Tablet / Mobile Navigation Grid */}
       {mobileMenuOpen && (
         <div
-          className="border-t px-3 py-3 xl:hidden"
+          className="border-t px-3 py-3 2xl:hidden"
           style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
         >
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">

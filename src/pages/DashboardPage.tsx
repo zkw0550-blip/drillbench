@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
-import { computeStreak, computeWeaknessStats } from '../lib/scoring';
+import { computeChapterMastery, computeStreak, computeWeaknessStats, getWeakChapterQuestionIds } from '../lib/scoring';
 import {
   buildArchiveSectors,
   buildMatrixBreakdown,
@@ -28,6 +28,7 @@ import {
 import { formatDateTime } from '../lib/utils';
 import { Modal } from '../components/common/Modal';
 import { ActivityHeatmap } from '../components/charts/ActivityHeatmap';
+import { ChapterMasteryRadar } from '../components/charts/ChapterMasteryRadar';
 import { DifficultyBreakdownCard, TrendChart } from '../components/charts/AnalyticsCharts';
 import { RhineMobiusStage } from '../components/theme/RhineMobiusStage';
 import { RhineDnaHelixStage } from '../components/theme/RhineDnaHelixStage';
@@ -253,6 +254,14 @@ export const DashboardPage: React.FC = () => {
   const weakTagsToShow = useMemo(
     () => summary.weakness.weakTags.slice(0, 8),
     [summary.weakness.weakTags],
+  );
+  const chapterMastery = useMemo(
+    () => computeChapterMastery(questions, progressMap),
+    [questions, progressMap],
+  );
+  const weakChapterQuestionIds = useMemo(
+    () => getWeakChapterQuestionIds(chapterMastery, progressMap),
+    [chapterMastery, progressMap],
   );
 
   const launchSector = (sector: ArchiveSectorNode, fast = false) => {
@@ -892,6 +901,28 @@ export const DashboardPage: React.FC = () => {
                       <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>最长连击</div>
                     </div>
                   </div>
+
+                  {weakChapterQuestionIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        launchSession({
+                          target: 'practice',
+                          questionIds: weakChapterQuestionIds,
+                          autoStart: true,
+                          label: '薄弱章节强化',
+                        })
+                      }
+                      className="flex w-full items-center justify-center gap-1.5 rounded-[2px] border py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+                      style={{
+                        borderColor: 'var(--hard)',
+                        background: 'var(--hard-soft)',
+                        color: 'var(--hard)',
+                      }}
+                    >
+                      <Zap size={13} /> 只刷薄弱章节 ({weakChapterQuestionIds.length} 题)
+                    </button>
+                  )}
                 </div>
               </div>
             </aside>
@@ -1045,11 +1076,12 @@ export const DashboardPage: React.FC = () => {
                                   cy={90}
                                   r={donutRadius}
                                   fill="none"
-                                  stroke={isSel ? 'var(--accent)' : sl.color}
-                                  strokeWidth={isSel ? 15 : 12}
+                                  stroke={sl.color}
+                                  strokeWidth={isSel ? 16 : 12}
                                   strokeDasharray={dash}
                                   strokeDashoffset={offset}
                                   className="cursor-pointer transition-all"
+                                  style={isSel ? { filter: 'drop-shadow(0 0 6px rgba(255,255,255,0.6))' } : undefined}
                                   onClick={() => {
                                     setSelectedSliceId(sl.id);
                                     setDrawerOpen(true);
@@ -1091,7 +1123,7 @@ export const DashboardPage: React.FC = () => {
                             >
                               <span
                                 className="h-2.5 w-2.5 shrink-0"
-                                style={{ background: isSel ? 'var(--accent)' : sl.color }}
+                                style={{ background: sl.color }}
                               />
                               <span className="min-w-0 flex-1 truncate font-medium">{sl.label}</span>
                               <span className="shrink-0 font-mono-code text-[10px]" style={{ color: 'var(--text-secondary)' }}>
@@ -1581,6 +1613,30 @@ export const DashboardPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <div className="space-y-4">
+          <ChapterMasteryRadar
+            chapters={chapterMastery}
+            weakQuestionCount={weakChapterQuestionIds.length}
+            onDrillWeakChapters={() => {
+              setStatsOpen(false);
+              launchSession({
+                target: 'practice',
+                questionIds: weakChapterQuestionIds,
+                autoStart: true,
+                label: '薄弱章节强化',
+              });
+            }}
+            onDrillChapter={(ch) => {
+              setStatsOpen(false);
+              launchSession({
+                target: 'practice',
+                questionIds: ch.questionIds,
+                order: 'unattempted',
+                autoStart: true,
+                label: ch.name,
+              });
+            }}
+          />
+
           <ActivityHeatmap dailyLogs={dailyLogs} weeks={26} />
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

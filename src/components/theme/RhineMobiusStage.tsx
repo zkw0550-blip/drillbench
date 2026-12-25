@@ -745,8 +745,12 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
               )}
             </div>
             <span
-              className="font-mono-code text-[9px] tracking-[0.08em]"
-              style={{ color: 'var(--text-muted)', opacity: 0.78 }}
+              className="rounded-[2px] px-2.5 py-0.5 font-mono-code text-[9px] tracking-[0.08em]"
+              style={{
+                color: cyberMode ? 'rgba(236, 246, 255, 0.82)' : 'var(--text-muted)',
+                background: cyberMode ? 'rgba(5, 8, 17, 0.72)' : 'transparent',
+                border: cyberMode ? '1px solid rgba(0, 240, 255, 0.2)' : 'none',
+              }}
             >
               点击环上扇区高亮 · 长按环心切至 DNA · 1/2/3 切幕
             </span>

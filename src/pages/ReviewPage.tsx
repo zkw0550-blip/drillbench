@@ -26,6 +26,7 @@ export const ReviewPage: React.FC = () => {
     saveSessionRecord,
     toggleBookmark,
     setWrongBookStatus,
+    setMistakeReason,
     updateNote,
     openEditQuestionEditor,
     askGemini,
@@ -313,6 +314,8 @@ export const ReviewPage: React.FC = () => {
           total={queueIds.length}
           mode="review"
           cyberMode={settings.cyberPracticeMode}
+          swipeEnabled={settings.swipeNavEnabled}
+          onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
           selectedAnswer={selected}
           submitted={submitted}
           revealed={revealed}

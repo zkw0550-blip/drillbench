@@ -1,10 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { useApp } from '../../store/AppContext';
 import { subscribeCyberFx, type CyberFxEvent } from '../../lib/cyberFx';
 
 export const CyberOverdriveOverlay: React.FC = () => {
+  const { settings } = useApp();
   const [activeEvent, setActiveEvent] = useState<CyberFxEvent | null>(null);
 
   useEffect(() => {
+    if (settings.cyberIntensity === 'calm') {
+      setActiveEvent(null);
+      return;
+    }
     let timerId: number | null = null;
 
     const unsub = subscribeCyberFx((ev) => {
@@ -21,9 +27,9 @@ export const CyberOverdriveOverlay: React.FC = () => {
       if (timerId !== null) window.clearTimeout(timerId);
       unsub();
     };
-  }, []);
+  }, [settings.cyberIntensity]);
 
-  if (!activeEvent) return null;
+  if (!activeEvent || settings.cyberIntensity === 'calm') return null;
 
   const isCyberpsycho = activeEvent.kind === 'overdrive' && activeEvent.combo >= 8;
 
@@ -68,7 +74,9 @@ export const CyberOverdriveOverlay: React.FC = () => {
   return (
     <div
       key={activeEvent.timestamp}
-      className={`pointer-events-none fixed inset-0 z-50 overflow-hidden ${vignetteClass}`}
+      className={`pointer-events-none fixed inset-0 z-50 overflow-hidden ${
+        settings.cyberIntensity === 'max' ? vignetteClass : ''
+      }`}
       aria-hidden="true"
     >
       <div className="flex justify-center pt-[64px]">

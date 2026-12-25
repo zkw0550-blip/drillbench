@@ -1,15 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   BrainCircuit,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Play,
+  Plus,
   RotateCcw,
   Sparkles,
   Timer,
+  Trash2,
 } from 'lucide-react';
+import type { MistakeReason } from '../types';
 import { useApp } from '../store/AppContext';
+import {
+  createSampleConfusionPair,
+  MISTAKE_REASON_LIST,
+  MISTAKE_REASON_MAP,
+} from '../lib/mistakeInsights';
 import { formatRelativeTime, stripMarkdownPreview } from '../lib/utils';
 import {
   DifficultyBadge,
@@ -24,6 +33,10 @@ export const WrongBookPage: React.FC = () => {
     progressMap,
     subjects,
     setWrongBookStatus,
+    setMistakeReason,
+    confusionPairs,
+    addConfusionPair,
+    deleteConfusionPair,
     enrollInSRS,
     updateNote,
     launchSession,
@@ -32,11 +45,18 @@ export const WrongBookPage: React.FC = () => {
     notify,
   } = useApp();
 
-  const [tab, setTab] = useState<'active' | 'resolved'>('active');
+  const [tab, setTab] = useState<'active' | 'resolved' | 'contrast'>('active');
   const [subject, setSubject] = useState('all');
+  const [reasonFilter, setReasonFilter] = useState<'all' | MistakeReason | 'untagged'>('all');
   const [onlyFrequent, setOnlyFrequent] = useState(false);
   const [sortBy, setSortBy] = useState<'wrongCount' | 'recent'>('wrongCount');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // New confusable concept contrast card form
+  const [termA, setTermA] = useState('');
+  const [termB, setTermB] = useState('');
+  const [diffSummary, setDiffSummary] = useState('');
+  const [linkedQuestionId, setLinkedQuestionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!expandedId) return;
@@ -53,7 +73,28 @@ export const WrongBookPage: React.FC = () => {
     });
   }, [expandedId, questions, progressMap, reportActiveQuestion]);
 
+  const reasonCounts = useMemo(() => {
+    const counts: Record<MistakeReason | 'untagged', number> = {
+      concept: 0,
+      memory: 0,
+      careless: 0,
+      trap: 0,
+      untagged: 0,
+    };
+    for (const q of questions) {
+      const p = progressMap[q.id];
+      if (!p) continue;
+      if (tab === 'active' && !p.inWrongBook) continue;
+      if (tab === 'resolved' && !(p.wrongCount > 0 && !p.inWrongBook)) continue;
+      if (tab === 'contrast') continue;
+      if (p.mistakeReason) counts[p.mistakeReason] += 1;
+      else counts.untagged += 1;
+    }
+    return counts;
+  }, [questions, progressMap, tab]);
+
   const items = useMemo(() => {
+    if (tab === 'contrast') return [];
     const list = questions.filter((q) => {
       const p = progressMap[q.id];
       if (!p) return false;
@@ -61,6 +102,10 @@ export const WrongBookPage: React.FC = () => {
       if (tab === 'resolved' && !(p.wrongCount > 0 && !p.inWrongBook)) return false;
       if (subject !== 'all' && q.subject !== subject) return false;
       if (onlyFrequent && p.wrongCount < 2) return false;
+      if (reasonFilter === 'untagged' && p.mistakeReason) return false;
+      if (reasonFilter !== 'all' && reasonFilter !== 'untagged' && p.mistakeReason !== reasonFilter) {
+        return false;
+      }
       return true;
     });
     list.sort((a, b) => {
@@ -73,7 +118,7 @@ export const WrongBookPage: React.FC = () => {
       return (pb?.lastAttemptAt ?? 0) - (pa?.lastAttemptAt ?? 0);
     });
     return list;
-  }, [questions, progressMap, tab, subject, onlyFrequent, sortBy]);
+  }, [questions, progressMap, tab, subject, reasonFilter, onlyFrequent, sortBy]);
 
   const activeTotal = useMemo(
     () => questions.filter((q) => progressMap[q.id]?.inWrongBook).length,
@@ -88,13 +133,31 @@ export const WrongBookPage: React.FC = () => {
     [questions, progressMap],
   );
 
+  const handleCreateContrast = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!termA.trim() || !termB.trim()) {
+      notify('请填写需要对比的两个易混淆概念', 'warning');
+      return;
+    }
+    addConfusionPair({
+      termA,
+      termB,
+      diffSummary,
+      questionIds: linkedQuestionId ? [linkedQuestionId] : [],
+    });
+    setTermA('');
+    setTermB('');
+    setDiffSummary('');
+    setLinkedQuestionId(null);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold">智能错题本</h1>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            刷题与模拟考答错后自动收录；连续答对指定次数会自动移出（可在设置调整）
+            支持错因标签筛选与易混淆概念对照卡；刷题与模拟考答错后自动收录
           </p>
         </div>
 
@@ -112,7 +175,7 @@ export const WrongBookPage: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={items.length === 0}
+            disabled={items.length === 0 || tab === 'contrast'}
             onClick={() =>
               launchSession({
                 target: 'exam',
@@ -127,7 +190,7 @@ export const WrongBookPage: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={items.length === 0}
+            disabled={items.length === 0 || tab === 'contrast'}
             onClick={() =>
               launchSession({
                 target: 'practice',
@@ -145,73 +208,300 @@ export const WrongBookPage: React.FC = () => {
       </div>
 
       {/* Tabs & Filters */}
-      <div className="db-card flex flex-wrap items-center justify-between gap-3 p-3">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setTab('active')}
-            className="rounded-md px-3 py-1.5 text-xs font-semibold"
-            style={{
-              background: tab === 'active' ? 'var(--hard-soft)' : 'transparent',
-              color: tab === 'active' ? 'var(--hard)' : 'var(--text-secondary)',
-            }}
-          >
-            待攻克 ({activeTotal})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('resolved')}
-            className="rounded-md px-3 py-1.5 text-xs font-semibold"
-            style={{
-              background: tab === 'resolved' ? 'var(--success-soft)' : 'transparent',
-              color: tab === 'resolved' ? 'var(--success)' : 'var(--text-secondary)',
-            }}
-          >
-            已掌握移出 ({resolvedTotal})
-          </button>
+      <div className="db-card space-y-2.5 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('active')}
+              className="rounded-[2px] px-3 py-1.5 text-xs font-semibold"
+              style={{
+                background: tab === 'active' ? 'var(--hard-soft)' : 'transparent',
+                color: tab === 'active' ? 'var(--hard)' : 'var(--text-secondary)',
+              }}
+            >
+              待攻克 ({activeTotal})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('resolved')}
+              className="rounded-[2px] px-3 py-1.5 text-xs font-semibold"
+              style={{
+                background: tab === 'resolved' ? 'var(--success-soft)' : 'transparent',
+                color: tab === 'resolved' ? 'var(--success)' : 'var(--text-secondary)',
+              }}
+            >
+              已掌握移出 ({resolvedTotal})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('contrast')}
+              className="flex items-center gap-1 rounded-[2px] px-3 py-1.5 text-xs font-semibold"
+              style={{
+                background: tab === 'contrast' ? 'var(--info-soft)' : 'transparent',
+                color: tab === 'contrast' ? 'var(--info)' : 'var(--text-secondary)',
+              }}
+            >
+              <ArrowLeftRight size={12} /> 易混淆对照卡 ({confusionPairs.length})
+            </button>
+          </div>
+
+          {tab !== 'contrast' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                className="db-input px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">全部科目</option>
+                {subjects.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+              <select
+                value={reasonFilter}
+                onChange={(e) => setReasonFilter(e.target.value as typeof reasonFilter)}
+                className="db-input px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">全部错因</option>
+                {MISTAKE_REASON_LIST.map((r) => (
+                  <option key={r.id} value={r.id}>{r.label}</option>
+                ))}
+                <option value="untagged">未标记错因</option>
+              </select>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="db-input px-2.5 py-1.5 text-xs"
+              >
+                <option value="wrongCount">按错误次数排序</option>
+                <option value="recent">按最近作答排序</option>
+              </select>
+              <label className="flex cursor-pointer items-center gap-1.5 px-1">
+                <input
+                  type="checkbox"
+                  checked={onlyFrequent}
+                  onChange={(e) => setOnlyFrequent(e.target.checked)}
+                  className="accent-[var(--accent)]"
+                />
+                高频错题 (≥2)
+              </label>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            className="db-input px-2.5 py-1.5 text-xs"
-          >
-            <option value="all">全部科目</option>
-            {subjects.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="db-input px-2.5 py-1.5 text-xs"
-          >
-            <option value="wrongCount">按错误次数排序</option>
-            <option value="recent">按最近作答排序</option>
-          </select>
-          <label className="flex cursor-pointer items-center gap-1.5 px-1">
-            <input
-              type="checkbox"
-              checked={onlyFrequent}
-              onChange={(e) => setOnlyFrequent(e.target.checked)}
-              className="accent-[var(--accent)]"
-            />
-            仅高频错题 (≥2次)
-          </label>
-        </div>
+        {/* Mistake Reason Quick Pills */}
+        {tab !== 'contrast' && (activeTotal > 0 || resolvedTotal > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5 text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
+            <span style={{ color: 'var(--text-muted)' }}>按错因快筛：</span>
+            <button
+              type="button"
+              onClick={() => setReasonFilter('all')}
+              className="rounded-[2px] border px-2 py-0.5 font-medium"
+              style={{
+                borderColor: reasonFilter === 'all' ? 'var(--accent)' : 'var(--border)',
+                background: reasonFilter === 'all' ? 'var(--accent-soft)' : 'transparent',
+                color: reasonFilter === 'all' ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+            >
+              全部
+            </button>
+            {MISTAKE_REASON_LIST.map((r) => {
+              const active = reasonFilter === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setReasonFilter(active ? 'all' : r.id)}
+                  className="rounded-[2px] border px-2 py-0.5 font-medium"
+                  style={{
+                    borderColor: active ? r.color : 'var(--border)',
+                    background: active ? r.bg : 'transparent',
+                    color: active ? r.color : 'var(--text-secondary)',
+                  }}
+                >
+                  {r.label} ({reasonCounts[r.id]})
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setReasonFilter(reasonFilter === 'untagged' ? 'all' : 'untagged')}
+              className="rounded-[2px] border px-2 py-0.5 font-medium"
+              style={{
+                borderColor: reasonFilter === 'untagged' ? 'var(--text-primary)' : 'var(--border)',
+                background: reasonFilter === 'untagged' ? 'var(--bg-hover)' : 'transparent',
+                color: 'var(--text-muted)',
+              }}
+            >
+              未标记 ({reasonCounts.untagged})
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* List */}
-      {items.length === 0 ? (
+      {/* Tab: Confusable Concept Contrast Cards */}
+      {tab === 'contrast' ? (
+        <div className="space-y-4">
+          <form onSubmit={handleCreateContrast} className="db-card space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <ArrowLeftRight size={15} style={{ color: 'var(--info)' }} />
+                新建易混淆概念对照卡
+                {linkedQuestionId && (
+                  <span
+                    className="rounded-[2px] border px-2 py-0.5 font-mono-code text-[10px]"
+                    style={{ borderColor: 'var(--info)', background: 'var(--info-soft)', color: 'var(--info)' }}
+                  >
+                    已关联错题
+                  </span>
+                )}
+              </div>
+              {confusionPairs.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sample = createSampleConfusionPair();
+                    addConfusionPair({
+                      termA: sample.termA,
+                      termB: sample.termB,
+                      diffSummary: sample.diffSummary,
+                      questionIds: [],
+                    });
+                  }}
+                  className="db-btn-ghost px-2.5 py-1 text-[11px]"
+                >
+                  加载示例（人格 vs 人格特征）
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input
+                value={termA}
+                onChange={(e) => setTermA(e.target.value)}
+                placeholder="概念 A（例：人格 Personality）"
+                className="db-input px-3 py-2 text-xs"
+              />
+              <input
+                value={termB}
+                onChange={(e) => setTermB(e.target.value)}
+                placeholder="概念 B（例：人格特征 Traits）"
+                className="db-input px-3 py-2 text-xs"
+              />
+            </div>
+            <textarea
+              value={diffSummary}
+              onChange={(e) => setDiffSummary(e.target.value)}
+              rows={2}
+              placeholder="核心区分要点（例：整体结构 vs 构成维度，考题中看到……选 A）"
+              className="db-input w-full p-2.5 text-xs leading-relaxed"
+            />
+            <div className="flex justify-end gap-2">
+              {linkedQuestionId && (
+                <button
+                  type="button"
+                  onClick={() => setLinkedQuestionId(null)}
+                  className="db-btn-ghost px-3 py-1.5 text-xs"
+                >
+                  取消关联
+                </button>
+              )}
+              <button type="submit" className="db-btn-primary flex items-center gap-1 px-4 py-1.5 text-xs">
+                <Plus size={13} /> 保存对照卡
+              </button>
+            </div>
+          </form>
+
+          {confusionPairs.length === 0 ? (
+            <div className="db-card py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+              还没有易混淆对照卡。答错「概念混淆」类题目后，可在此把一对易混词归档对比。
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {confusionPairs.map((pair) => {
+                const validQIds = pair.questionIds.filter((id) =>
+                  questions.some((q) => q.id === id),
+                );
+                return (
+                  <div key={pair.id} className="db-card flex flex-col justify-between gap-3 p-4">
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold">
+                          <span
+                            className="truncate rounded-[2px] border px-2 py-1 text-center"
+                            style={{
+                              borderColor: 'var(--info)',
+                              background: 'var(--info-soft)',
+                              color: 'var(--info)',
+                            }}
+                          >
+                            {pair.termA}
+                          </span>
+                          <span style={{ color: 'var(--text-muted)' }}>VS</span>
+                          <span
+                            className="truncate rounded-[2px] border px-2 py-1 text-center"
+                            style={{
+                              borderColor: 'var(--accent)',
+                              background: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {pair.termB}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteConfusionPair(pair.id)}
+                          className="rounded p-1 hover:bg-[var(--bg-hover)]"
+                          style={{ color: 'var(--text-muted)' }}
+                          title="删除对照卡"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <p className="text-xs leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                        {pair.diffSummary || '（未填写区分要点）'}
+                      </p>
+                    </div>
+                    {validQIds.length > 0 && (
+                      <div className="flex items-center justify-end border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            launchSession({
+                              target: 'practice',
+                              questionIds: validQIds,
+                              autoStart: true,
+                              label: `对照练习：${pair.termA} vs ${pair.termB}`,
+                            })
+                          }
+                          className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-[11px]"
+                        >
+                          <Play size={11} /> 练关联题 ({validQIds.length})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : items.length === 0 ? (
         <div className="db-card py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-          {tab === 'active' ? '太棒了，当前没有待攻克的错题！' : '暂无已移出的历史错题记录。'}
+          {tab === 'active'
+            ? reasonFilter === 'all'
+              ? '太棒了，当前没有待攻克的错题！'
+              : '当前错因筛选下暂无题目。'
+            : '暂无已移出的历史错题记录。'}
         </div>
       ) : (
         <div className="space-y-2.5">
           {items.map((q) => {
             const p = progressMap[q.id]!;
             const isExpanded = expandedId === q.id;
+            const reasonMeta = p.mistakeReason ? MISTAKE_REASON_MAP[p.mistakeReason] : null;
             return (
               <div key={q.id} className="db-card overflow-hidden">
                 <div
@@ -228,6 +518,18 @@ export const WrongBookPage: React.FC = () => {
                       >
                         错 {p.wrongCount} 次
                       </span>
+                      {reasonMeta && (
+                        <span
+                          className="rounded-[2px] border px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            borderColor: reasonMeta.color,
+                            background: reasonMeta.bg,
+                            color: reasonMeta.color,
+                          }}
+                        >
+                          {reasonMeta.label}
+                        </span>
+                      )}
                       <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                         {q.subject} · {formatRelativeTime(p.lastAttemptAt)}
                       </span>
@@ -291,26 +593,62 @@ export const WrongBookPage: React.FC = () => {
                           </strong>
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          askGemini({
-                            question: q,
-                            userAnswer: p.lastUserAnswer,
-                            includeAnswer: true,
-                            defaultPreset: 'mistake',
-                          })
-                        }
-                        className="flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90"
-                        style={{
-                          borderColor: 'rgba(129, 140, 248, 0.45)',
-                          background: 'rgba(99, 102, 241, 0.12)',
-                          color: '#a5b4fc',
-                        }}
-                      >
-                        <Sparkles size={12} /> 问 Gemini 剖析错因
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkedQuestionId(q.id);
+                            setTab('contrast');
+                          }}
+                          className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-xs"
+                        >
+                          <ArrowLeftRight size={12} /> 建对照卡
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            askGemini({
+                              question: q,
+                              userAnswer: p.lastUserAnswer,
+                              includeAnswer: true,
+                              defaultPreset: 'mistake',
+                            })
+                          }
+                          className="flex items-center gap-1 rounded-[2px] border px-2.5 py-1 text-xs font-medium transition-colors hover:opacity-90"
+                          style={{
+                            borderColor: 'var(--info)',
+                            background: 'var(--info-soft)',
+                            color: 'var(--info)',
+                          }}
+                        >
+                          <Sparkles size={12} /> 问 Gemini 剖析错因
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Inline Mistake Reason Selector */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span style={{ color: 'var(--text-secondary)' }}>错因归类：</span>
+                      {MISTAKE_REASON_LIST.map((r) => {
+                        const active = p.mistakeReason === r.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setMistakeReason(q.id, active ? undefined : r.id)}
+                            className="rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold transition-colors"
+                            style={{
+                              borderColor: active ? r.color : 'var(--border)',
+                              background: active ? r.bg : 'transparent',
+                              color: active ? r.color : 'var(--text-secondary)',
+                            }}
+                          >
+                            {r.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     {q.explanation && (
                       <div className="rounded border p-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
                         <RichContent content={q.explanation} />

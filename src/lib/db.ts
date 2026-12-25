@@ -31,6 +31,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fastPracticeMode: false,
   fastAutoNextOnCorrect: true,
   preservePracticeHistory: true,
+  swipeNavEnabled: true,
+  lastBackupAt: 0,
+  backupReminderDays: 7,
+  githubGistToken: '',
+  githubGistId: '',
+  lastCloudSyncAt: 0,
+  autoCloudBackup: false,
   geminiMode: 'panel',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
@@ -277,6 +284,34 @@ export function loadSettings(): AppSettings {
         typeof parsed.preservePracticeHistory === 'boolean'
           ? parsed.preservePracticeHistory
           : DEFAULT_SETTINGS.preservePracticeHistory,
+      swipeNavEnabled:
+        typeof parsed.swipeNavEnabled === 'boolean'
+          ? parsed.swipeNavEnabled
+          : DEFAULT_SETTINGS.swipeNavEnabled,
+      lastBackupAt:
+        typeof parsed.lastBackupAt === 'number' && parsed.lastBackupAt >= 0
+          ? parsed.lastBackupAt
+          : DEFAULT_SETTINGS.lastBackupAt,
+      backupReminderDays:
+        typeof parsed.backupReminderDays === 'number' && parsed.backupReminderDays >= 0
+          ? Math.round(parsed.backupReminderDays)
+          : DEFAULT_SETTINGS.backupReminderDays,
+      githubGistToken:
+        typeof parsed.githubGistToken === 'string'
+          ? parsed.githubGistToken.trim()
+          : DEFAULT_SETTINGS.githubGistToken,
+      githubGistId:
+        typeof parsed.githubGistId === 'string'
+          ? parsed.githubGistId.trim()
+          : DEFAULT_SETTINGS.githubGistId,
+      lastCloudSyncAt:
+        typeof parsed.lastCloudSyncAt === 'number' && parsed.lastCloudSyncAt >= 0
+          ? parsed.lastCloudSyncAt
+          : DEFAULT_SETTINGS.lastCloudSyncAt,
+      autoCloudBackup:
+        typeof parsed.autoCloudBackup === 'boolean'
+          ? parsed.autoCloudBackup
+          : DEFAULT_SETTINGS.autoCloudBackup,
       geminiMode: parsed.geminiMode === 'web' ? 'web' : 'panel',
       geminiApiKey:
         typeof parsed.geminiApiKey === 'string'
@@ -302,6 +337,8 @@ export function saveSettings(settings: AppSettings): void {
     localStorage.setItem(THEME_STORAGE_KEY, settings.theme);
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accentColor;
+    document.documentElement.dataset.cyber = settings.cyberPracticeMode ? 'on' : 'off';
+    document.documentElement.dataset.cyberIntensity = settings.cyberIntensity;
   } catch {
     // ignore storage quota errors
   }

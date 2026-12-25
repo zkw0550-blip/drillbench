@@ -835,6 +835,13 @@ kbd {
     0 0 24px rgba(252, 238, 10, 0.65);
 }
 
+[data-cyber="on"] .db-btn-primary:disabled {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-muted);
+  box-shadow: none;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
 [data-cyber="on"] .db-btn-ghost:hover:not(:disabled) {
   border-color: #00f0ff;
   color: #00f0ff;
@@ -1205,4 +1212,42 @@ kbd {
   .cyber-progress-fill {
     transition: none;
   }
+}
+
+/* 3-Tier Cyberpunk Effect Intensity (calm / standard / max) */
+[data-cyber-intensity="calm"] .cyber-hazard-strip,
+[data-cyber-intensity="calm"] .cyber-card-topbar::after,
+[data-cyber-intensity="calm"] .cyber-combo-overdrive,
+[data-cyber-intensity="calm"] .cyber-hyper-armed,
+[data-cyber-intensity="calm"] .cyber-option-wrong,
+[data-cyber-intensity="calm"] .cyber-option-correct {
+  animation: none !important;
+}
+
+[data-cyber-intensity="calm"] .cyber-card-topbar::after {
+  display: none;
+}
+
+[data-cyber-intensity="calm"] .cyber-glitch-text {
+  text-shadow: none !important;
+}
+
+[data-cyber-intensity="calm"] .cyber-option::after {
+  display: none;
+}
+
+[data-cyber-intensity="standard"] .cyber-card-topbar::after {
+  animation-duration: 5.5s;
+  opacity: 0.45;
+}
+
+[data-cyber-intensity="standard"][data-cyber-heat="cyberpsycho"] .db-card {
+  box-shadow:
+    0 0 0 1px rgba(255, 42, 109, 0.28),
+    0 0 18px rgba(255, 42, 109, 0.14),
+    0 16px 36px rgba(0, 0, 0, 0.72);
+}
+
+.touch-target-opt {
+  touch-action: manipulation;
 }

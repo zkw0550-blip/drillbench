@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeChapterMastery,
   computeStreak,
   computeWeaknessStats,
   evaluateAnswer,
+  getWeakChapterQuestionIds,
 } from '../src/lib/scoring';
 import type { DailyActivity, Question, QuestionProgress } from '../src/types';
 
@@ -111,5 +113,71 @@ describe('scoring engine', () => {
     expect(res.weakTags[0].accuracy).toBe(25);
     expect(res.weakTags[1].name).toBe('Array');
     expect(res.weakTags[1].accuracy).toBe(100);
+  });
+
+  it('computes chapter mastery and prioritizes wrong questions in weak chapters', () => {
+    const baseQ = {
+      type: 'single' as const,
+      stem: 's',
+      options: [],
+      answer: ['A'],
+      explanation: '',
+      subject: '医学心理学',
+      tags: [],
+      difficulty: 'medium' as const,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    const qs: Question[] = [
+      { ...baseQ, id: 'c1a', chapter: '第1章 绪论' },
+      { ...baseQ, id: 'c1b', chapter: '第1章 绪论' },
+      { ...baseQ, id: 'c2a', chapter: '第2章 人格' },
+      { ...baseQ, id: 'c2b', chapter: '第2章 人格' },
+      { ...baseQ, id: 'c3a', chapter: '第3章 应激' },
+    ];
+    const progress: Record<string, QuestionProgress> = {
+      c1a: {
+        questionId: 'c1a',
+        attempts: 2,
+        correctCount: 2,
+        wrongCount: 0,
+        consecutiveCorrect: 2,
+        lastResult: 'correct',
+        inWrongBook: false,
+        bookmarked: false,
+        note: '',
+      },
+      c2a: {
+        questionId: 'c2a',
+        attempts: 3,
+        correctCount: 1,
+        wrongCount: 2,
+        consecutiveCorrect: 0,
+        lastResult: 'wrong',
+        inWrongBook: true,
+        bookmarked: false,
+        note: '',
+      },
+      c2b: {
+        questionId: 'c2b',
+        attempts: 1,
+        correctCount: 1,
+        wrongCount: 0,
+        consecutiveCorrect: 1,
+        lastResult: 'correct',
+        inWrongBook: false,
+        bookmarked: false,
+        note: '',
+      },
+    };
+    const chapters = computeChapterMastery(qs, progress);
+    expect(chapters[0].name).toBe('第2章 人格');
+    expect(chapters[0].isWeak).toBe(true);
+    expect(chapters[0].accuracy).toBe(50);
+    expect(chapters.find((c) => c.name === '第1章 绪论')?.isWeak).toBe(false);
+    expect(chapters.find((c) => c.name === '第3章 应激')?.attemptedQuestions).toBe(0);
+
+    const weakIds = getWeakChapterQuestionIds(chapters, progress);
+    expect(weakIds).toEqual(['c2a', 'c2b']);
   });
 });

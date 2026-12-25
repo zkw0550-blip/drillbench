@@ -3,8 +3,10 @@ import type {
   AppSettings,
   AppView,
   BackupPayload,
+  ConfusionPair,
   DailyActivity,
   Difficulty,
+  MistakeReason,
   PracticeLaunchIntent,
   Question,
   QuestionProgress,
@@ -56,6 +58,16 @@ import {
   planQuestionImport,
   type ImportDuplicateStrategy,
 } from '../lib/questionImportMerge';
+import {
+  loadConfusionPairs,
+  sanitizeConfusionPairs,
+  saveConfusionPairs,
+} from '../lib/mistakeInsights';
+import {
+  pullBackupFromGitHubGist,
+  pushBackupToGitHubGist,
+  shouldRemindBackup,
+} from '../lib/cloudBackup';
 import { formatDateKey, generateId, triggerDownload } from '../lib/utils';
 
 export interface ToastMessage {
@@ -159,6 +171,10 @@ interface AppContextValue {
   gradeSRS: (questionId: string, rating: SRSRating, countAttempt?: boolean) => void;
   toggleBookmark: (questionId: string) => void;
   setWrongBookStatus: (questionId: string, inWrongBook: boolean) => void;
+  setMistakeReason: (questionId: string, reason: MistakeReason | undefined) => void;
+  confusionPairs: ConfusionPair[];
+  addConfusionPair: (pair: Omit<ConfusionPair, 'id' | 'createdAt'>) => void;
+  deleteConfusionPair: (id: string) => void;
   updateNote: (questionId: string, note: string) => void;
   enrollInSRS: (questionIds: string[]) => Promise<number>;
   saveSessionRecord: (record: SessionRecord) => Promise<void>;
@@ -173,6 +189,9 @@ interface AppContextValue {
   restoreDemoQuestions: () => Promise<number>;
   exportFullBackup: () => void;
   importFullBackup: (jsonText: string) => Promise<void>;
+  pushCloudBackup: (silent?: boolean) => Promise<boolean>;
+  pullCloudBackup: () => Promise<boolean>;
+  backupOverdue: boolean;
   resetAllData: () => Promise<void>;
 }
 
@@ -215,6 +234,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [progressMap, setProgressMap] = useState<Record<string, QuestionProgress>>({});
   const [records, setRecords] = useState<SessionRecord[]>([]);
   const [dailyLogs, setDailyLogs] = useState<Record<string, DailyActivity>>({});
+  const [confusionPairs, setConfusionPairs] = useState<ConfusionPair[]>(() => loadConfusionPairs());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
 
   const [activeView, setActiveViewState] = useState<AppView>(() => readViewFromHash());
@@ -265,10 +285,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const questionsRef = useRef(questions);
   const progressRef = useRef(progressMap);
   const dailyRef = useRef(dailyLogs);
+  const recordsRef = useRef(records);
+  const confusionPairsRef = useRef(confusionPairs);
   const settingsRef = useRef(settings);
+  const autoCloudSyncedIdsRef = useRef<Set<string>>(new Set());
   questionsRef.current = questions;
   progressRef.current = progressMap;
   dailyRef.current = dailyLogs;
+  recordsRef.current = records;
+  confusionPairsRef.current = confusionPairs;
   settingsRef.current = settings;
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
@@ -283,12 +308,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Apply theme, accent & full-site cyber attributes
+  // Apply theme, accent, cyber mode & intensity attributes
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accentColor;
     document.documentElement.dataset.cyber = settings.cyberPracticeMode ? 'on' : 'off';
-  }, [settings.theme, settings.accentColor, settings.cyberPracticeMode]);
+    document.documentElement.dataset.cyberIntensity = settings.cyberIntensity;
+  }, [settings.theme, settings.accentColor, settings.cyberPracticeMode, settings.cyberIntensity]);
 
   // Auto-trigger Rhine OS boot splash once ready (respects session/always/off)
   useEffect(() => {
@@ -508,11 +534,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       app: 'drillbench',
       questions: questionsRef.current,
       progress: Object.values(progressRef.current),
-      records,
+      records: recordsRef.current,
       dailyLogs: Object.values(dailyRef.current),
-      settings: { ...settingsRef.current, geminiApiKey: '' },
+      confusionPairs: confusionPairsRef.current,
+      settings: {
+        ...settingsRef.current,
+        geminiApiKey: '',
+        githubGistToken: '',
+      },
     };
-  }, [records]);
+  }, []);
 
   const pushBankToServer = useCallback(async (): Promise<boolean> => {
     const payload = buildBackupPayload();
@@ -746,6 +777,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void putProgress(next);
   }, []);
 
+  const setMistakeReason = useCallback((questionId: string, reason: MistakeReason | undefined) => {
+    const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+    const next: QuestionProgress = {
+      ...prev,
+      mistakeReason: reason,
+    };
+    progressRef.current = { ...progressRef.current, [questionId]: next };
+    setProgressMap((p) => ({ ...p, [questionId]: next }));
+    void putProgress(next);
+  }, []);
+
+  const addConfusionPair = useCallback(
+    (pair: Omit<ConfusionPair, 'id' | 'createdAt'>) => {
+      const termA = pair.termA.trim();
+      const termB = pair.termB.trim();
+      if (!termA || !termB) return;
+      const item: ConfusionPair = {
+        id: generateId('cmp'),
+        termA: termA.slice(0, 60),
+        termB: termB.slice(0, 60),
+        diffSummary: pair.diffSummary.trim().slice(0, 500),
+        questionIds: Array.from(new Set(pair.questionIds.filter(Boolean))),
+        createdAt: Date.now(),
+      };
+      setConfusionPairs((prev) => {
+        const next = [item, ...prev];
+        saveConfusionPairs(next);
+        return next;
+      });
+      notify('已添加易混淆对照卡', 'success');
+    },
+    [notify],
+  );
+
+  const deleteConfusionPair = useCallback(
+    (id: string) => {
+      setConfusionPairs((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        saveConfusionPairs(next);
+        return next;
+      });
+      notify('已删除对照卡', 'info');
+    },
+    [notify],
+  );
+
   const updateNote = useCallback((questionId: string, note: string) => {
     const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
     const next: QuestionProgress = { ...prev, note };
@@ -776,6 +853,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return updates.length;
   }, []);
 
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const pushCloudBackup = useCallback(
+    async (silent = false): Promise<boolean> => {
+      const cur = settingsRef.current;
+      if (!cur.githubGistToken.trim()) {
+        if (!silent) notify('请先填写 GitHub Token（需勾选 gist 权限）', 'warning');
+        return false;
+      }
+      const res = await pushBackupToGitHubGist({
+        token: cur.githubGistToken,
+        gistId: cur.githubGistId,
+        payload: buildBackupPayload(),
+      });
+      if (!res.ok) {
+        if (!silent) notify(res.error || '云端备份失败', 'error');
+        return false;
+      }
+      const now = res.updatedAt ?? Date.now();
+      setSettings((prev) => {
+        const next: AppSettings = {
+          ...prev,
+          githubGistId: res.gistId || prev.githubGistId,
+          lastCloudSyncAt: now,
+          lastBackupAt: now,
+        };
+        saveSettings(next);
+        return next;
+      });
+      if (!silent) {
+        notify(`已同步至私有云 Gist（ID: ${res.gistId || cur.githubGistId}）`, 'success');
+      }
+      return true;
+    },
+    [buildBackupPayload, notify],
+  );
+
   const saveSessionRecord = useCallback(async (record: SessionRecord) => {
     setRecords((prev) => {
       const existing = prev.find((r) => r.id === record.id);
@@ -787,7 +907,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     });
     await putRecord(record);
-  }, []);
+    const cur = settingsRef.current;
+    if (
+      cur.autoCloudBackup &&
+      cur.githubGistToken.trim() &&
+      record.totalQuestions > 0 &&
+      record.answeredCount >= record.totalQuestions &&
+      !autoCloudSyncedIdsRef.current.has(record.id)
+    ) {
+      autoCloudSyncedIdsRef.current.add(record.id);
+      void pushCloudBackup(true);
+    }
+  }, [pushCloudBackup]);
 
   const deleteSessionRecord = useCallback(async (id: string) => {
     await dbDeleteRecord(id);
@@ -831,14 +962,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [notify],
   );
 
-  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveSettings(next);
-      return next;
-    });
-  }, []);
-
   const toggleTheme = useCallback(() => {
     setSettings((prev) => {
       const next: AppSettings = {
@@ -877,6 +1000,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'application/json;charset=utf-8',
     });
     triggerDownload(blob, `drillbench_backup_${formatDateKey()}.json`);
+    const now = Date.now();
+    setSettings((prev) => {
+      const next = { ...prev, lastBackupAt: now };
+      saveSettings(next);
+      return next;
+    });
     notify('已导出全量备份 JSON 文件', 'success');
   }, [buildBackupPayload, notify]);
 
@@ -898,14 +1027,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setProgressMap(pMap);
       setRecords((parsed.records ?? []).slice().sort((a, b) => b.finishedAt - a.finishedAt));
       setDailyLogs(dMap);
+      if (Array.isArray(parsed.confusionPairs)) {
+        const cleanedPairs = sanitizeConfusionPairs(parsed.confusionPairs);
+        saveConfusionPairs(cleanedPairs);
+        setConfusionPairs(cleanedPairs);
+      }
       if (parsed.settings) {
-        const mergedSettings: AppSettings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+        const localCur = settingsRef.current;
+        const mergedSettings: AppSettings = {
+          ...DEFAULT_SETTINGS,
+          ...parsed.settings,
+          geminiApiKey: parsed.settings.geminiApiKey || localCur.geminiApiKey,
+          githubGistToken: parsed.settings.githubGistToken || localCur.githubGistToken,
+          githubGistId: parsed.settings.githubGistId || localCur.githubGistId,
+        };
         saveSettings(mergedSettings);
         setSettings(mergedSettings);
       }
       notify(`已恢复备份：共 ${parsed.questions.length} 道题目`, 'success');
     },
     [notify],
+  );
+
+  const pullCloudBackup = useCallback(async (): Promise<boolean> => {
+    const cur = settingsRef.current;
+    if (!cur.githubGistId.trim()) {
+      notify('请先填写云端备份 Gist ID', 'warning');
+      return false;
+    }
+    const res = await pullBackupFromGitHubGist({
+      token: cur.githubGistToken,
+      gistId: cur.githubGistId,
+    });
+    if (!res.ok || !res.jsonText) {
+      notify(res.error || '云端拉取失败', 'error');
+      return false;
+    }
+    try {
+      await importFullBackup(res.jsonText);
+      const now = res.updatedAt ?? Date.now();
+      setSettings((prev) => {
+        const next: AppSettings = { ...prev, lastCloudSyncAt: now, lastBackupAt: now };
+        saveSettings(next);
+        return next;
+      });
+      return true;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '解析云端备份失败', 'error');
+      return false;
+    }
+  }, [importFullBackup, notify]);
+
+  const backupOverdue = useMemo(
+    () =>
+      shouldRemindBackup({
+        lastBackupAt: settings.lastBackupAt,
+        reminderDays: settings.backupReminderDays,
+        questionCount: questions.length,
+        recordCount: records.length,
+      }),
+    [settings.lastBackupAt, settings.backupReminderDays, questions.length, records.length],
   );
 
   const resetAllData = useCallback(async () => {
@@ -1034,6 +1215,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gradeSRS,
     toggleBookmark,
     setWrongBookStatus,
+    setMistakeReason,
+    confusionPairs,
+    addConfusionPair,
+    deleteConfusionPair,
     updateNote,
     enrollInSRS,
     saveSessionRecord,
@@ -1046,6 +1231,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     restoreDemoQuestions,
     exportFullBackup,
     importFullBackup,
+    pushCloudBackup,
+    pullCloudBackup,
+    backupOverdue,
     resetAllData,
   };
 

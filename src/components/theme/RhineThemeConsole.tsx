@@ -5,6 +5,7 @@ import { useApp } from '../../store/AppContext';
 import {
   BOOT_SPLASH_MODES,
   BOOT_SPLASH_STYLES,
+  CYBER_INTENSITY_MODES,
   resetAppearancePatch,
   RHINE_ACCENT_PRESETS,
   RHINE_BG_PATTERNS,
@@ -208,6 +209,37 @@ export const RhineThemeConsole: React.FC = () => {
                   className="h-3.5 w-3.5 accent-[var(--accent)]"
                 />
               </label>
+              {settings.cyberPracticeMode && (
+                <div className="border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                    <span style={{ color: 'var(--text-secondary)' }}>特效强度（省电/性能）</span>
+                    <span className="font-mono-code text-[10px]" style={{ color: 'var(--info)' }}>
+                      {CYBER_INTENSITY_MODES.find((m) => m.id === settings.cyberIntensity)?.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {CYBER_INTENSITY_MODES.map((m) => {
+                      const active = settings.cyberIntensity === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => updateSettings({ cyberIntensity: m.id })}
+                          className="rounded-[2px] border py-1 text-[11px] font-semibold transition-colors"
+                          style={{
+                            borderColor: active ? 'var(--info)' : 'var(--border)',
+                            background: active ? 'var(--info-soft)' : 'var(--bg-surface)',
+                            color: active ? 'var(--info)' : 'var(--text-secondary)',
+                          }}
+                          title={m.description}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

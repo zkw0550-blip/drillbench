@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Flame, History, Play, RotateCcw, Shuffle, Trash2, Volume2, VolumeX, Zap } from 'lucide-react';
-import type { Difficulty, QuestionType, SRSRating } from '../types';
+import { CheckCircle2, Cpu, Flame, Gauge, History, Play, RotateCcw, Shuffle, Target, Trash2, Volume2, VolumeX, Zap } from 'lucide-react';
+import type { CyberIntensity, Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import { emitCyberFx, getCyberHeatTier, playCyberSfx } from '../lib/cyberFx';
+import { computeChapterMastery, getWeakChapterQuestionIds } from '../lib/scoring';
 import {
   type ActivePracticeSession,
   type AttemptSnapshot,
@@ -29,6 +30,7 @@ export const PracticePage: React.FC = () => {
     gradeSRS,
     toggleBookmark,
     setWrongBookStatus,
+    setMistakeReason,
     updateNote,
     openEditQuestionEditor,
     saveSessionRecord,
@@ -682,12 +684,32 @@ export const PracticePage: React.FC = () => {
     geminiContext,
   ]);
 
+  const chapterMastery = useMemo(
+    () => computeChapterMastery(questions, progressMap),
+    [questions, progressMap],
+  );
+  const weakChapterQuestionIds = useMemo(
+    () => getWeakChapterQuestionIds(chapterMastery, progressMap),
+    [chapterMastery, progressMap],
+  );
+
   const isCyber = settings.cyberPracticeMode;
   const heatTier = getCyberHeatTier(sessionCombo);
   const handleToggleCyberHud = () => {
     const next = !settings.cyberPracticeMode;
     updateSettings({ cyberPracticeMode: next });
     notify(next ? '已切换至赛博朋克刷题 HUD' : '已切换回莱茵实验室刷题界面', 'info');
+  };
+  const handleCycleCyberIntensity = () => {
+    const orderList: CyberIntensity[] = ['max', 'standard', 'calm'];
+    const labels: Record<CyberIntensity, string> = {
+      max: '炸裂 (MAX)',
+      standard: '标准 (STD)',
+      calm: '克制 (CALM)',
+    };
+    const next = orderList[(orderList.indexOf(settings.cyberIntensity) + 1) % orderList.length];
+    updateSettings({ cyberIntensity: next });
+    notify(`特效强度已切换为：${labels[next]}`, 'info');
   };
   const handleToggleCyberSfx = () => {
     const next = !settings.cyberSoundEnabled;
@@ -939,6 +961,18 @@ export const PracticePage: React.FC = () => {
               道{limit > 0 && candidateQuestions.length > limit ? `（抽取 ${limit} 道）` : ''}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {weakChapterQuestionIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    startSessionWithIds(weakChapterQuestionIds, '薄弱章节强化')
+                  }
+                  className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                  style={{ borderColor: 'var(--hard)', color: 'var(--hard)' }}
+                >
+                  <Target size={14} /> 只刷薄弱章节 ({weakChapterQuestionIds.length})
+                </button>
+              )}
               <button
                 type="button"
                 disabled={candidateQuestions.length === 0}
@@ -1093,6 +1127,22 @@ export const PracticePage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isCyber && (
+              <button
+                type="button"
+                onClick={handleCycleCyberIntensity}
+                className="db-btn-ghost flex items-center gap-1 px-2 py-1 font-mono-code text-[11px] font-semibold"
+                style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                title="切换特效强度：炸裂 (MAX) / 标准 (STD) / 克制 (CALM)"
+              >
+                <Gauge size={12} />
+                {settings.cyberIntensity === 'max'
+                  ? 'MAX'
+                  : settings.cyberIntensity === 'standard'
+                    ? 'STD'
+                    : 'CALM'}
+              </button>
+            )}
             {isCyber && (
               <button
                 type="button"
@@ -1260,6 +1310,8 @@ export const PracticePage: React.FC = () => {
             fastMode={settings.fastPracticeMode}
             isHistoricalTrace={currentSnap.fromHistory}
             onRedoQuestion={handleRedoCurrentQuestion}
+            onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
+            swipeEnabled={settings.swipeNavEnabled}
             cyberMode={isCyber}
             noteExpanded={noteExpanded}
             onToggleNote={() => setNoteExpanded((v) => !v)}

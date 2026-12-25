@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
+import { CloudDownload, CloudUpload, Download, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import { estimateStorageStats } from '../../lib/db';
 import { GEMINI_MODEL_OPTIONS } from '../../lib/gemini';
-import { formatBytes } from '../../lib/utils';
+import { formatBytes, formatDateTime } from '../../lib/utils';
 import { Modal } from './Modal';
 
 type SettingsTab = 'prefs' | 'ai' | 'demo' | 'data';
@@ -30,6 +30,8 @@ export const SettingsModal: React.FC = () => {
     restoreDemoQuestions,
     exportFullBackup,
     importFullBackup,
+    pushCloudBackup,
+    pullCloudBackup,
     clearPracticeHistory,
     resetAllData,
     notify,
@@ -39,6 +41,8 @@ export const SettingsModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('prefs');
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState<'push' | 'pull' | null>(null);
+  const [confirmCloudPull, setConfirmCloudPull] = useState(false);
 
   const storageStats = useMemo(
     () =>
@@ -234,7 +238,7 @@ export const SettingsModal: React.FC = () => {
                   />
                 </label>
 
-                <label className="flex cursor-pointer items-center justify-between gap-4">
+                <label className="flex cursor-pointer items-center justify-between gap-4 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div>
                     <div className="text-sm font-medium">启用刷题键盘快捷键</div>
                     <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -245,6 +249,21 @@ export const SettingsModal: React.FC = () => {
                     type="checkbox"
                     checked={settings.shortcutsEnabled}
                     onChange={(e) => updateSettings({ shortcutsEnabled: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium">平板 / 触屏左右滑动切题</div>
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      刷题与复习页支持横向轻滑切换上一题 / 下一题，选项点击区已自动加大
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.swipeNavEnabled}
+                    onChange={(e) => updateSettings({ swipeNavEnabled: e.target.checked })}
                     className="h-4 w-4 accent-[var(--accent)]"
                   />
                 </label>
@@ -396,9 +415,23 @@ export const SettingsModal: React.FC = () => {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  包含题库、作答进度、错题本、笔记、复习计划和历史答卷。
+                  <div>包含题库、作答进度、错题本、错因标签、对照卡、笔记和历史答卷。</div>
+                  <div className="mt-1 font-mono-code text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    上次备份：{settings.lastBackupAt > 0 ? formatDateTime(settings.lastBackupAt) : '尚未备份'}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={settings.backupReminderDays}
+                    onChange={(e) => updateSettings({ backupReminderDays: Number(e.target.value) })}
+                    className="db-input px-2 py-1.5 text-xs"
+                    title="定期备份提醒周期"
+                  >
+                    <option value={0}>关闭提醒</option>
+                    <option value={3}>每 3 天提醒</option>
+                    <option value={7}>每 7 天提醒</option>
+                    <option value={14}>每 14 天提醒</option>
+                  </select>
                   <button
                     type="button"
                     onClick={() => restoreFileRef.current?.click()}
@@ -423,8 +456,113 @@ export const SettingsModal: React.FC = () => {
                 </div>
               </div>
 
+              {/* 03 Online Cloud Backup via GitHub Private Gist */}
+              <div className="rhine-micro flex items-center gap-2 text-[10px]" style={{ color: 'var(--info)' }}>
+                <span>03 联网私有云同步（GitHub Private Gist）</span>
+                <span className="h-[1px] flex-1" style={{ background: 'var(--border-subtle)' }} />
+              </div>
+              <div
+                className="space-y-3 rounded-[2px] border p-3.5 text-xs"
+                style={{ borderColor: 'var(--info)', background: 'var(--bg-elevated)' }}
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      GitHub Token（需勾选 gist 权限，仅存本机）
+                    </label>
+                    <input
+                      type="password"
+                      value={settings.githubGistToken}
+                      onChange={(e) => updateSettings({ githubGistToken: e.target.value })}
+                      placeholder="ghp_... / github_pat_..."
+                      className="db-input font-mono-code w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      私有 Gist ID（首次上传留空自动创建）
+                    </label>
+                    <input
+                      value={settings.githubGistId}
+                      onChange={(e) => updateSettings({ githubGistId: e.target.value })}
+                      placeholder="自动生成或填入另一台设备的 ID"
+                      className="db-input font-mono-code w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    每次完成一整轮刷题后自动静默上传至私有云
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={settings.autoCloudBackup}
+                    onChange={(e) => updateSettings({ autoCloudBackup: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[var(--accent)]"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="font-mono-code text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    {settings.lastCloudSyncAt > 0
+                      ? `上次云同步：${formatDateTime(settings.lastCloudSyncAt)}`
+                      : '尚未进行云端同步（备份自动剔除密钥）'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {!confirmCloudPull ? (
+                      <button
+                        type="button"
+                        disabled={cloudBusy !== null || !settings.githubGistId.trim()}
+                        onClick={() => setConfirmCloudPull(true)}
+                        className="db-btn-ghost flex items-center gap-1 px-2.5 py-1.5 text-xs"
+                      >
+                        <CloudDownload size={13} /> 云端拉取
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCloudPull(false)}
+                          className="db-btn-ghost px-2 py-1.5 text-xs"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cloudBusy !== null}
+                          onClick={async () => {
+                            setCloudBusy('pull');
+                            await pullCloudBackup();
+                            setCloudBusy(null);
+                            setConfirmCloudPull(false);
+                          }}
+                          className="rounded-[2px] px-2.5 py-1.5 text-xs font-semibold"
+                          style={{ background: 'var(--info)', color: '#050811' }}
+                        >
+                          {cloudBusy === 'pull' ? '拉取中…' : '确认覆盖本地'}
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cloudBusy !== null || !settings.githubGistToken.trim()}
+                      onClick={async () => {
+                        setCloudBusy('push');
+                        await pushCloudBackup(false);
+                        setCloudBusy(null);
+                      }}
+                      className="db-btn-primary flex items-center gap-1 px-3 py-1.5 text-xs"
+                    >
+                      <CloudUpload size={13} />
+                      {cloudBusy === 'push' ? '上传中…' : '上传至私有云'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="rhine-micro flex items-center gap-2 text-[10px]" style={{ color: 'var(--accent)' }}>
-                <span>03 历史清理与重置 · 操作不可逆</span>
+                <span>04 历史清理与重置 · 操作不可逆</span>
                 <span className="h-[1px] flex-1" style={{ background: 'var(--border-subtle)' }} />
               </div>
 

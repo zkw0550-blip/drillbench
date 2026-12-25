@@ -2,6 +2,7 @@ import type {
   AppSettings,
   BootSplashMode,
   BootSplashStyle,
+  CyberIntensity,
   RhineAccentId,
   RhineBgPattern,
 } from '../types';
@@ -61,6 +62,19 @@ export const BOOT_SPLASH_STYLES: BootSplashStyleMeta[] = [
   { id: 'rhine-os', label: '经典莱茵 OS · 战术 HUD', description: '四阶段线框授权与等高线读数' },
 ];
 
+export interface CyberIntensityMeta {
+  id: CyberIntensity;
+  label: string;
+  short: string;
+  description: string;
+}
+
+export const CYBER_INTENSITY_MODES: CyberIntensityMeta[] = [
+  { id: 'max', label: '炸裂', short: 'MAX', description: '60fps 流动网格 + 代码雨 + 冲击波 + 故障横幅' },
+  { id: 'standard', label: '标准', short: 'STD', description: '轻量 30fps 网格 + 柔光冲击环（省电均衡）' },
+  { id: 'calm', label: '克制', short: 'CALM', description: '静态暗夜背景 + 零动画闪屏（平板长时间护眼省电）' },
+];
+
 export const DEFAULT_RHINE_APPEARANCE = {
   theme: 'light' as const,
   accentColor: 'orange' as RhineAccentId,
@@ -69,6 +83,7 @@ export const DEFAULT_RHINE_APPEARANCE = {
   showAmbientGlow: true,
   cyberPracticeMode: true,
   cyberSoundEnabled: true,
+  cyberIntensity: 'max' as CyberIntensity,
   bootSplashMode: 'session' as BootSplashMode,
   bootSplashStyle: 'mobius' as BootSplashStyle,
   bootSoundEnabled: false,
@@ -81,6 +96,11 @@ const VALID_ACCENTS = new Set<RhineAccentId>(['orange', 'amber', 'teal', 'blue',
 const VALID_PATTERNS = new Set<RhineBgPattern>(['grid', 'diagonal', 'horizon', 'isometric', 'minimal']);
 const VALID_BOOT_MODES = new Set<BootSplashMode>(['session', 'always', 'off']);
 const VALID_BOOT_STYLES = new Set<BootSplashStyle>(['mobius', 'rhine-os']);
+const VALID_CYBER_INTENSITIES = new Set<CyberIntensity>(['max', 'standard', 'calm']);
+
+export function isValidCyberIntensity(val: unknown): val is CyberIntensity {
+  return typeof val === 'string' && VALID_CYBER_INTENSITIES.has(val as CyberIntensity);
+}
 
 export function isValidRhineAccent(val: unknown): val is RhineAccentId {
   return typeof val === 'string' && VALID_ACCENTS.has(val as RhineAccentId);
@@ -108,6 +128,7 @@ export function normalizeThemeSettings(
   | 'showAmbientGlow'
   | 'cyberPracticeMode'
   | 'cyberSoundEnabled'
+  | 'cyberIntensity'
   | 'bootSplashMode'
   | 'bootSplashStyle'
   | 'bootSoundEnabled'
@@ -138,6 +159,9 @@ export function normalizeThemeSettings(
       typeof parsed.cyberSoundEnabled === 'boolean'
         ? parsed.cyberSoundEnabled
         : DEFAULT_RHINE_APPEARANCE.cyberSoundEnabled,
+    cyberIntensity: isValidCyberIntensity(parsed.cyberIntensity)
+      ? parsed.cyberIntensity
+      : DEFAULT_RHINE_APPEARANCE.cyberIntensity,
     bootSplashMode: isValidBootSplashMode(parsed.bootSplashMode)
       ? parsed.bootSplashMode
       : DEFAULT_RHINE_APPEARANCE.bootSplashMode,
@@ -206,6 +230,7 @@ export function resetAppearancePatch(): Partial<AppSettings> {
     showAmbientGlow: DEFAULT_RHINE_APPEARANCE.showAmbientGlow,
     cyberPracticeMode: DEFAULT_RHINE_APPEARANCE.cyberPracticeMode,
     cyberSoundEnabled: DEFAULT_RHINE_APPEARANCE.cyberSoundEnabled,
+    cyberIntensity: DEFAULT_RHINE_APPEARANCE.cyberIntensity,
     bootSplashMode: DEFAULT_RHINE_APPEARANCE.bootSplashMode,
     bootSplashStyle: DEFAULT_RHINE_APPEARANCE.bootSplashStyle,
     bootSoundEnabled: DEFAULT_RHINE_APPEARANCE.bootSoundEnabled,

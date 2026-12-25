@@ -15,10 +15,12 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import type { Question, QuestionProgress, SRSRating } from '../../types';
+import type { MistakeReason, Question, QuestionProgress, SRSRating } from '../../types';
 import { previewIntervals } from '../../lib/srs';
 import { evaluateAnswer } from '../../lib/scoring';
 import { questionHexTag } from '../../lib/cyberFx';
+import { MISTAKE_REASON_LIST } from '../../lib/mistakeInsights';
+import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
 import { RichContent } from '../common/RichContent';
@@ -52,6 +54,8 @@ export interface QuestionCardProps {
   fastMode?: boolean;
   isHistoricalTrace?: boolean;
   onRedoQuestion?: () => void;
+  onSetMistakeReason?: (reason: MistakeReason | undefined) => void;
+  swipeEnabled?: boolean;
   cyberMode?: boolean;
   extraFooter?: React.ReactNode;
 }
@@ -85,6 +89,8 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   fastMode = false,
   isHistoricalTrace = false,
   onRedoQuestion,
+  onSetMistakeReason,
+  swipeEnabled = false,
   cyberMode = false,
   extraFooter,
 }) => {
@@ -108,9 +114,22 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   const evalRes = submitted ? evaluateAnswer(question, selectedAnswer) : null;
   const srsPreview = mode === 'practice' || mode === 'review' ? previewIntervals(progress?.srs) : null;
+  const swipeHandlers = useHorizontalSwipe({
+    enabled: Boolean(swipeEnabled && (onPrev || onNext)),
+    onSwipeLeft: () => {
+      if (onNext && index < total - 1) onNext();
+    },
+    onSwipeRight: () => {
+      if (onPrev && index > 0) onPrev();
+    },
+  });
 
   return (
-    <div className="db-card flex flex-col overflow-hidden">
+    <div
+      className="db-card flex flex-col overflow-hidden"
+      onTouchStart={swipeHandlers.onTouchStart}
+      onTouchEnd={swipeHandlers.onTouchEnd}
+    >
       {cyberMode && <div className="cyber-card-topbar" />}
       {/* Header Meta */}
       <div
@@ -320,7 +339,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   disabled={!clickable}
                   onClick={() => clickable && onSelectOption(opt.key)}
                   className={cn(
-                    'flex min-h-[46px] w-full items-start gap-3 rounded-[3px] border px-3.5 py-3 text-left transition-all',
+                    'touch-target-opt flex min-h-[52px] w-full items-start gap-3 rounded-[3px] border px-4 py-3.5 text-left transition-all lg:min-h-[46px] lg:px-3.5 lg:py-3',
                     clickable && 'cursor-pointer hover:border-[var(--accent)]',
                     cyberMode && 'cyber-option',
                     cyberMode && showResult && isCorrectOpt && 'cyber-option-correct',
@@ -331,7 +350,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 >
                   <span
                     className={cn(
-                      'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] font-mono-code text-xs font-bold transition-colors',
+                      'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] font-mono-code text-xs font-bold transition-colors lg:h-6 lg:w-6',
                       cyberMode && 'cyber-keycap',
                     )}
                     style={{
@@ -480,23 +499,33 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   evalRes.isCorrect ? (
                     <>
                       <CheckCircle2 size={18} style={{ color: 'var(--success)' }} />
-                      <span
-                        className={cyberMode ? 'cyber-glitch-text font-mono-code tracking-wide' : undefined}
-                        style={{ color: 'var(--success)' }}
-                      >
-                        {cyberMode ? 'ACCESS GRANTED // 回答正确' : '回答正确'}
+                      <span style={{ color: 'var(--success)' }}>
+                        {cyberMode ? (
+                          <>
+                            <span className="cyber-glitch-text font-mono-code tracking-wide">
+                              ACCESS GRANTED //
+                            </span>{' '}
+                            回答正确
+                          </>
+                        ) : (
+                          '回答正确'
+                        )}
                       </span>
                     </>
                   ) : (
                     <>
                       <XCircle size={18} style={{ color: 'var(--hard)' }} />
-                      <span
-                        className={cyberMode ? 'cyber-glitch-text font-mono-code tracking-wide' : undefined}
-                        style={{ color: 'var(--hard)' }}
-                      >
-                        {cyberMode
-                          ? 'BREACH DETECTED // 回答错误（已自动收录错题本与复习队列）'
-                          : '回答错误（已自动收录错题本与复习队列）'}
+                      <span style={{ color: 'var(--hard)' }}>
+                        {cyberMode ? (
+                          <>
+                            <span className="cyber-glitch-text font-mono-code tracking-wide">
+                              BREACH DETECTED //
+                            </span>{' '}
+                            回答错误（已自动收录错题本与复习队列）
+                          </>
+                        ) : (
+                          '回答错误（已自动收录错题本与复习队列）'
+                        )}
                       </span>
                     </>
                   )
@@ -574,6 +603,36 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             ) : (
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 暂无解析，可点击右上角编辑按钮补充解析，或记录到个人笔记。
+              </div>
+            )}
+
+            {/* Mistake Cause Quick Tag Strip */}
+            {evalRes && !evalRes.isCorrect && onSetMistakeReason && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 border-t pt-2.5 text-[11px]"
+                style={{ borderColor: 'rgba(148, 163, 184, 0.2)' }}
+              >
+                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  标记错因：
+                </span>
+                {MISTAKE_REASON_LIST.map((r) => {
+                  const active = progress?.mistakeReason === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onSetMistakeReason(active ? undefined : r.id)}
+                      className="touch-target-opt rounded-[2px] border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                      style={{
+                        borderColor: active ? r.color : 'var(--border)',
+                        background: active ? r.bg : 'transparent',
+                        color: active ? r.color : 'var(--text-secondary)',
+                      }}
+                    >
+                      {r.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -697,14 +756,21 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           type="button"
           disabled={!onPrev || index <= 0}
           onClick={onPrev}
-          className="db-btn-ghost flex min-h-[38px] items-center gap-1 px-3.5 py-1.5 text-xs"
+          className="db-btn-ghost touch-target-opt flex min-h-[42px] items-center gap-1 px-4 py-1.5 text-xs lg:min-h-[38px] lg:px-3.5"
         >
           <ChevronLeft size={14} /> 上一题
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
           {extraFooter ??
-            (cyberMode ? (
+            (swipeEnabled ? (
+              <span
+                className="rhine-micro text-[9px] lg:hidden"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                ← 左右滑动切题 →
+              </span>
+            ) : cyberMode ? (
               <span
                 className="rhine-micro hidden text-[9px] sm:inline"
                 style={{ color: 'rgba(0, 240, 255, 0.5)' }}
@@ -718,7 +784,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           type="button"
           disabled={!onNext || index >= total - 1}
           onClick={onNext}
-          className="db-btn-ghost flex min-h-[38px] items-center gap-1 px-3.5 py-1.5 text-xs"
+          className="db-btn-ghost touch-target-opt flex min-h-[42px] items-center gap-1 px-4 py-1.5 text-xs lg:min-h-[38px] lg:px-3.5"
         >
           下一题 <ChevronRight size={14} />
         </button>

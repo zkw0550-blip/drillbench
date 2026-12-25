@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertCircle, CheckCircle2, Download, Info, X } from 'lucide-react';
 import { useApp } from './store/AppContext';
 import { TopNav } from './components/layout/TopNav';
 import { ImportModal } from './components/import/ImportModal';
@@ -32,9 +32,20 @@ export const App: React.FC = () => {
     settings,
     questions,
     records,
+    backupOverdue,
+    exportFullBackup,
+    setSettingsOpen,
     bootSplashOpen,
     dismissBootSplash,
   } = useApp();
+
+  const [backupBannerDismissed, setBackupBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('drillbench_backup_banner_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   if (!ready) {
     return (
@@ -66,6 +77,64 @@ export const App: React.FC = () => {
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <TopNav />
+
+        {backupOverdue && !backupBannerDismissed && (
+          <div
+            className="relative z-30 border-b px-3 py-1.5 text-xs sm:px-5"
+            style={{
+              borderColor: 'var(--accent)',
+              background: settings.cyberPracticeMode
+                ? 'rgba(14, 18, 30, 0.96)'
+                : 'var(--accent-soft)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <span>
+                  {settings.lastBackupAt > 0
+                    ? `已超过 ${settings.backupReminderDays} 天未备份本地刷题数据，建议及时备份防丢失`
+                    : '检测到本地已有刷题数据，建议立即备份一次（支持 JSON 或 GitHub 私有云）'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exportFullBackup}
+                  className="flex items-center gap-1 rounded-[2px] border px-2.5 py-0.5 text-[11px] font-semibold"
+                  style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                >
+                  <Download size={11} /> 导出 JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="rounded-[2px] border px-2.5 py-0.5 text-[11px] font-medium"
+                  style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+                >
+                  云备份设置
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackupBannerDismissed(true);
+                    try {
+                      sessionStorage.setItem('drillbench_backup_banner_dismissed', '1');
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="p-0.5"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-label="本次关闭备份提醒"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main
           className={

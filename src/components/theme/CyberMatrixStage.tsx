@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
+import type { CyberIntensity } from '../../types';
 import { subscribeCyberFx, type CyberFxKind } from '../../lib/cyberFx';
 
 interface CyberMatrixStageProps {
   showAmbientGlow: boolean;
   showWatermark: boolean;
+  intensity?: CyberIntensity;
 }
 
 interface HexColumn {
@@ -96,6 +98,7 @@ function createEmbers(count: number): DataEmber[] {
 export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
   showAmbientGlow,
   showWatermark,
+  intensity = 'max',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -109,6 +112,9 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isCalm = intensity === 'calm' || prefersReduced;
+    const isStd = intensity === 'standard';
+    const minFrameMs = isStd ? 33 : 0;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -126,8 +132,8 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
     };
     resize();
 
-    const columns = createColumns();
-    const embers = createEmbers(36);
+    const columns = intensity === 'max' ? createColumns() : [];
+    const embers = isCalm ? [] : createEmbers(isStd ? 16 : 36);
     const rings: ShockRing[] = [];
     const sparks: SparkParticle[] = [];
 
@@ -166,7 +172,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
           life: 0,
           maxLife: 0.56,
         });
-        for (let i = 0; i < 20; i += 1) {
+        for (let i = 0; i < (isStd ? 0 : 20); i += 1) {
           const angle = (Math.PI * 2 * i) / 20 + (Math.random() - 0.5) * 0.25;
           const speed = 150 + Math.random() * 240;
           sparks.push({
@@ -204,7 +210,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
           life: 0.05,
           maxLife: 0.74,
         });
-        for (let i = 0; i < 34; i += 1) {
+        for (let i = 0; i < (isStd ? 0 : 34); i += 1) {
           const angle = (Math.PI * 2 * i) / 34 + (Math.random() - 0.5) * 0.2;
           const speed = 220 + Math.random() * 380;
           sparks.push({
@@ -249,7 +255,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
             maxLife: 0.98,
           });
         });
-        for (let i = 0; i < 42; i += 1) {
+        for (let i = 0; i < (isStd ? 0 : 42); i += 1) {
           const angle = Math.random() * Math.PI * 2;
           const speed = 180 + Math.random() * 380;
           sparks.push({
@@ -270,7 +276,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
     };
 
     const unsub = subscribeCyberFx((ev) => {
-      if (!prefersReduced) {
+      if (!isCalm) {
         spawnBurst(ev.kind);
       }
     });
@@ -527,7 +533,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
       }
 
       // Advance timers
-      if (!prefersReduced) {
+      if (!isCalm) {
         gridOffset = (gridOffset + dt * (0.19 + speedBoost * 0.42)) % 1;
         speedBoost = Math.max(0, speedBoost - dt * 2.2);
         glowBoost = Math.max(0, glowBoost - dt * 1.45);
@@ -541,6 +547,10 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
         rafId = window.requestAnimationFrame(tick);
         return;
       }
+      if (minFrameMs > 0 && now - lastTime < minFrameMs) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       drawFrame(dt);
@@ -549,7 +559,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
 
     window.addEventListener('resize', resize);
     drawFrame(0.016);
-    if (!prefersReduced) {
+    if (!isCalm) {
       rafId = window.requestAnimationFrame(tick);
     }
 
@@ -558,7 +568,7 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
       if (rafId) window.cancelAnimationFrame(rafId);
       unsub();
     };
-  }, [showAmbientGlow]);
+  }, [showAmbientGlow, intensity]);
 
   return (
     <div
@@ -575,28 +585,6 @@ export const CyberMatrixStage: React.FC<CyberMatrixStageProps> = ({
             'repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0, 240, 255, 0.025) 3px, rgba(0, 240, 255, 0.025) 4px)',
         }}
       />
-
-      {/* Corner HUD telemetry reticles */}
-      <div
-        className="rhine-micro cyber-glitch-text absolute top-[72px] left-5 hidden items-center gap-1.5 text-[9px] md:flex"
-        style={{ color: 'rgba(0, 240, 255, 0.72)' }}
-      >
-        <span
-          className="h-1.5 w-1.5 bg-[#00f0ff]"
-          style={{ boxShadow: '0 0 8px #00f0ff' }}
-        />
-        SEC-77 // NETRUNNER HUD
-      </div>
-      <div
-        className="rhine-micro cyber-glitch-text absolute top-[72px] right-5 hidden items-center gap-1.5 text-[9px] md:flex"
-        style={{ color: 'rgba(252, 238, 10, 0.72)' }}
-      >
-        BREACH LINK // 2077.7
-        <span
-          className="h-1.5 w-1.5 bg-[#fcee0a]"
-          style={{ boxShadow: '0 0 8px #fcee0a' }}
-        />
-      </div>
 
       {/* Faint glowing watermark */}
       {showWatermark && (

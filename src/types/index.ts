@@ -33,6 +33,19 @@ export interface SRSState {
 
 export type SRSRating = 1 | 2 | 3 | 4;
 
+export type MistakeReason = 'concept' | 'memory' | 'careless' | 'trap';
+
+export type CyberIntensity = 'max' | 'standard' | 'calm';
+
+export interface ConfusionPair {
+  id: string;
+  termA: string;
+  termB: string;
+  diffSummary: string;
+  questionIds: string[];
+  createdAt: number;
+}
+
 export interface QuestionProgress {
   questionId: string;
   attempts: number;
@@ -43,6 +56,7 @@ export interface QuestionProgress {
   lastUserAnswer?: string[];
   lastAttemptAt?: number;
   inWrongBook: boolean;
+  mistakeReason?: MistakeReason;
   bookmarked: boolean;
   note: string;
   srs?: SRSState;
@@ -98,6 +112,7 @@ export interface AppSettings {
   showAmbientGlow: boolean;
   cyberPracticeMode: boolean;
   cyberSoundEnabled: boolean;
+  cyberIntensity: CyberIntensity;
   bootSplashMode: BootSplashMode;
   bootSplashStyle: BootSplashStyle;
   bootSoundEnabled: boolean;
@@ -111,6 +126,13 @@ export interface AppSettings {
   fastPracticeMode: boolean;
   fastAutoNextOnCorrect: boolean;
   preservePracticeHistory: boolean;
+  swipeNavEnabled: boolean;
+  lastBackupAt: number;
+  backupReminderDays: number;
+  githubGistToken: string;
+  githubGistId: string;
+  lastCloudSyncAt: number;
+  autoCloudBackup: boolean;
   geminiMode: GeminiMode;
   geminiApiKey: string;
   geminiModel: string;
@@ -151,6 +173,7 @@ export interface BackupPayload {
   progress: QuestionProgress[];
   records: SessionRecord[];
   dailyLogs: DailyActivity[];
+  confusionPairs?: ConfusionPair[];
   settings?: AppSettings;
 }
 
