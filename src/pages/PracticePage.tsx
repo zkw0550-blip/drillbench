@@ -68,9 +68,39 @@ export const PracticePage: React.FC = () => {
   const startedAtRef = useRef<number>(Date.now());
   const questionStartRef = useRef<number>(Date.now());
   const autoNextTimerRef = useRef<number | null>(null);
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPersistRef = useRef<ActivePracticeSession | null>(null);
   const restoredRef = useRef(false);
 
   snapshotsRef.current = snapshots;
+
+  const cancelPendingPersist = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    pendingPersistRef.current = null;
+  }, []);
+
+  const flushPendingPersist = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (pendingPersistRef.current) {
+      saveActivePracticeSession(pendingPersistRef.current);
+      pendingPersistRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = () => flushPendingPersist();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      flushPendingPersist();
+    };
+  }, [flushPendingPersist]);
 
   const clearAutoNextTimer = useCallback(() => {
     if (autoNextTimerRef.current !== null) {
@@ -88,6 +118,7 @@ export const PracticePage: React.FC = () => {
   }, [geminiContext, clearAutoNextTimer]);
 
   const candidateQuestions = useMemo(() => {
+    if (active) return [];
     return questions.filter((q) => {
       if (subject !== 'all' && q.subject !== subject) return false;
       if (tag !== 'all' && !q.tags.includes(tag)) return false;
@@ -99,7 +130,7 @@ export const PracticePage: React.FC = () => {
       if (statusFilter === 'bookmarked' && !prog?.bookmarked) return false;
       return true;
     });
-  }, [questions, progressMap, subject, tag, typeFilter, diffFilter, statusFilter]);
+  }, [active, questions, progressMap, subject, tag, typeFilter, diffFilter, statusFilter]);
 
   // Restore active practice session (or paused draft) when re-entering PracticePage
   useEffect(() => {
@@ -140,6 +171,7 @@ export const PracticePage: React.FC = () => {
         return;
       }
       clearAutoNextTimer();
+      cancelPendingPersist();
       const shouldHydrate =
         opts?.preserveHistory ?? (mode === 'practice' && settings.preservePracticeHistory);
       const hydrated = hydratePracticeSnapshots(ids, progressMap, shouldHydrate);
@@ -176,7 +208,7 @@ export const PracticePage: React.FC = () => {
         paused: false,
       });
     },
-    [notify, clearAutoNextTimer, settings.preservePracticeHistory, progressMap],
+    [notify, clearAutoNextTimer, cancelPendingPersist, settings.preservePracticeHistory, progressMap],
   );
 
   // Handle cross-page launch intent (from Dashboard weak tags, Wrong Book, Bank, Search)
@@ -256,12 +288,17 @@ export const PracticePage: React.FC = () => {
     );
   };
 
+  const questionById = useMemo(
+    () => new Map(questions.map((q) => [q.id, q])),
+    [questions],
+  );
+
   const sessionQuestions = useMemo(
     () =>
       queueIds
-        .map((id) => questions.find((q) => q.id === id))
+        .map((id) => questionById.get(id))
         .filter((q): q is NonNullable<typeof q> => Boolean(q)),
-    [queueIds, questions],
+    [queueIds, questionById],
   );
 
   const currentQuestion = sessionQuestions[index];
@@ -326,10 +363,10 @@ export const PracticePage: React.FC = () => {
     ],
   );
 
-  // Keep active practice draft synced across tab switches / refreshes
+  // Debounced sync of active practice draft to avoid double JSON.stringify on every answer
   useEffect(() => {
     if (!active || queueIds.length === 0) return;
-    saveActivePracticeSession({
+    pendingPersistRef.current = {
       version: 1,
       sessionId: sessionIdRef.current,
       title: sessionTitle,
@@ -340,8 +377,14 @@ export const PracticePage: React.FC = () => {
       startedAt: startedAtRef.current,
       updatedAt: Date.now(),
       paused: false,
-    });
-  }, [active, queueIds, index, snapshots, sessionTitle, sessionMode]);
+    };
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+    }
+    persistTimerRef.current = window.setTimeout(() => {
+      flushPendingPersist();
+    }, 250);
+  }, [active, queueIds, index, snapshots, sessionTitle, sessionMode, flushPendingPersist]);
 
   const commitAnswerSnapshot = useCallback(
     (questionId: string, nextSnap: AttemptSnapshot) => {
@@ -369,26 +412,13 @@ export const PracticePage: React.FC = () => {
         void saveSessionRecord(rec);
       }
 
-      saveActivePracticeSession({
-        version: 1,
-        sessionId: sessionIdRef.current,
-        title: sessionTitle,
-        mode: sessionMode,
-        queueIds,
-        index,
-        snapshots: nextSnapshots,
-        startedAt: startedAtRef.current,
-        updatedAt: now,
-        paused: false,
-      });
-
       const isNowAllSubmitted =
         queueIds.length > 0 && queueIds.every((id) => Boolean(nextSnapshots[id]?.submitted));
       if (!wasAllSubmitted && isNowAllSubmitted) {
         notify('本轮题目已全部完成，记录已自动保存至「历史」', 'success');
       }
     },
-    [queueIds, sessionMode, sessionTitle, index, saveSessionRecord, notify],
+    [queueIds, sessionMode, sessionTitle, saveSessionRecord, notify],
   );
 
   const triggerCyberFeedback = useCallback(
@@ -558,6 +588,7 @@ export const PracticePage: React.FC = () => {
 
   const handleFinishSession = async () => {
     clearAutoNextTimer();
+    cancelPendingPersist();
     const latestSnapshots = snapshotsRef.current;
     const now = Date.now();
     const rec = buildPracticeSessionRecord({
@@ -685,12 +716,12 @@ export const PracticePage: React.FC = () => {
   ]);
 
   const chapterMastery = useMemo(
-    () => computeChapterMastery(questions, progressMap),
-    [questions, progressMap],
+    () => (active ? [] : computeChapterMastery(questions, progressMap)),
+    [active, questions, progressMap],
   );
   const weakChapterQuestionIds = useMemo(
-    () => getWeakChapterQuestionIds(chapterMastery, progressMap),
-    [chapterMastery, progressMap],
+    () => (active ? [] : getWeakChapterQuestionIds(chapterMastery, progressMap)),
+    [active, chapterMastery, progressMap],
   );
 
   const isCyber = settings.cyberPracticeMode;

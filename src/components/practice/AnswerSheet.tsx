@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Flag } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -27,7 +27,9 @@ interface AnswerSheetProps {
   footer?: React.ReactNode;
 }
 
-export const AnswerSheet: React.FC<AnswerSheetProps> = ({
+const SHEET_PAGE_SIZE = 100;
+
+export const AnswerSheet: React.FC<AnswerSheetProps> = React.memo(({
   items,
   currentIndex,
   onJump,
@@ -38,8 +40,35 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
   cyberMode = false,
   footer,
 }) => {
-  const doneCount = items.filter((it) => it.state !== 'unanswered').length;
-  const donePct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+  const { doneCount, donePct } = useMemo(() => {
+    let count = 0;
+    for (const it of items) {
+      if (it.state !== 'unanswered') count += 1;
+    }
+    return {
+      doneCount: count,
+      donePct: items.length > 0 ? Math.round((count / items.length) * 100) : 0,
+    };
+  }, [items]);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / SHEET_PAGE_SIZE));
+  const currentPageForIdx = Math.min(
+    totalPages - 1,
+    Math.max(0, Math.floor(currentIndex / SHEET_PAGE_SIZE)),
+  );
+  const [page, setPage] = useState(currentPageForIdx);
+
+  useEffect(() => {
+    setPage(currentPageForIdx);
+  }, [currentPageForIdx]);
+
+  const safePage = Math.min(page, totalPages - 1);
+  const startIdx = items.length > SHEET_PAGE_SIZE ? safePage * SHEET_PAGE_SIZE : 0;
+  const endIdx =
+    items.length > SHEET_PAGE_SIZE
+      ? Math.min(items.length, startIdx + SHEET_PAGE_SIZE)
+      : items.length;
+  const visibleItems = useMemo(() => items.slice(startIdx, endIdx), [items, startIdx, endIdx]);
 
   return (
     <aside className="db-card flex flex-col overflow-hidden p-4">
@@ -58,6 +87,7 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
             <span
               className="font-mono-code text-[10px] font-bold"
               style={{ color: '#00f0ff' }}
+              title={`已完成 ${doneCount} / ${items.length}`}
             >
               SYNC {donePct}%
             </span>
@@ -76,8 +106,34 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
         </div>
       )}
 
+      {totalPages > 1 && (
+        <div className="mb-2.5 flex flex-wrap gap-1">
+          {Array.from({ length: totalPages }, (_, pIdx) => {
+            const from = pIdx * SHEET_PAGE_SIZE + 1;
+            const to = Math.min(items.length, (pIdx + 1) * SHEET_PAGE_SIZE);
+            const active = pIdx === safePage;
+            return (
+              <button
+                key={`sheet-p-${pIdx}`}
+                type="button"
+                onClick={() => setPage(pIdx)}
+                className="rounded-[2px] border px-1.5 py-0.5 font-mono-code text-[10px] font-semibold transition-colors"
+                style={{
+                  borderColor: active ? 'var(--accent)' : 'var(--border)',
+                  background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                  color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+              >
+                {from}-{to}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="grid max-h-[56vh] grid-cols-5 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-6 lg:grid-cols-5">
-        {items.map((item, idx) => {
+        {visibleItems.map((item, localIdx) => {
+          const idx = startIdx + localIdx;
           const isCurrent = idx === currentIndex;
           let bg = 'var(--bg-elevated)';
           let color = 'var(--text-secondary)';
@@ -169,4 +225,4 @@ export const AnswerSheet: React.FC<AnswerSheetProps> = ({
       {footer && <div className="mt-4">{footer}</div>}
     </aside>
   );
-};
+});

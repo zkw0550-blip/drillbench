@@ -39,7 +39,9 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
     const rows = 8;
     let width = 640;
     let height = 340;
+    let bgGrad: CanvasGradient | null = null;
     let rafId: number | null = null;
+    let lastDrawMs = 0;
     let disposed = false;
     let hidden = typeof document !== 'undefined' ? document.hidden : false;
     const reducedMotion =
@@ -50,20 +52,14 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
       const rect = container.getBoundingClientRect();
       width = Math.max(260, Math.round(rect.width));
       height = Math.max(220, Math.round(rect.height));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
 
-    const drawFrame = (timeMs: number) => {
-      const t = timeMs * 0.001;
-      ctx.clearRect(0, 0, width, height);
-
-      // Matte obsidian or Cyberpunk neon ambient fade
-      const bgGrad = ctx.createRadialGradient(
+      bgGrad = ctx.createRadialGradient(
         width * 0.5,
         height * 0.54,
         12,
@@ -78,8 +74,16 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
         bgGrad.addColorStop(0, 'rgba(38, 43, 52, 0.35)');
         bgGrad.addColorStop(1, 'rgba(13, 15, 18, 0)');
       }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, width, height);
+    };
+
+    const drawFrame = (timeMs: number) => {
+      const t = timeMs * 0.001;
+      ctx.clearRect(0, 0, width, height);
+
+      if (bgGrad) {
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+      }
 
       const tileW = Math.min(width / (cols + rows) * 1.45, 36);
       const tileH = tileW * 0.48;
@@ -153,15 +157,11 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
           if (isPrimaryBar) {
             const pulse = 0.78 + Math.sin(t * 2.6 + c) * 0.16;
             if (cyberMode) {
-              ctx.save();
               ctx.fillStyle = `rgba(252, 238, 10, ${pulse.toFixed(2)})`;
               ctx.strokeStyle = '#ff2a6d';
-              ctx.shadowColor = '#fcee0a';
-              ctx.shadowBlur = 10;
               ctx.fill();
-              ctx.lineWidth = 1;
+              ctx.lineWidth = 1.6;
               ctx.stroke();
-              ctx.restore();
             } else {
               ctx.fillStyle = `rgba(240, 116, 54, ${pulse.toFixed(2)})`;
               ctx.strokeStyle = 'rgba(255, 178, 128, 0.75)';
@@ -214,7 +214,10 @@ export const RhinePillarMatrix: React.FC<RhinePillarMatrixProps> = ({
         rafId = null;
         return;
       }
-      drawFrame(now);
+      if (now - lastDrawMs >= 33) {
+        lastDrawMs = now;
+        drawFrame(now);
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 

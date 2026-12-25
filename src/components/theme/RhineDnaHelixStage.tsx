@@ -84,8 +84,13 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
     let width = 640;
     let height = 420;
     let rafId: number | null = null;
+    let lastDrawMs = 0;
     let disposed = false;
     let hidden = typeof document !== 'undefined' ? document.hidden : false;
+    const defaultDateStamp = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    })();
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -94,7 +99,7 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
       const rect = container.getBoundingClientRect();
       width = Math.max(260, Math.round(rect.width));
       height = Math.max(260, Math.round(rect.height));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -105,12 +110,7 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
       const curNodes = nodesRef.current;
       const curSelected = selectedIdRef.current;
       const showLeader = drawerOpenRef.current;
-      const stamp =
-        dateStampRef.current ||
-        (() => {
-          const d = new Date();
-          return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
-        })();
+      const stamp = dateStampRef.current || defaultDateStamp;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -250,8 +250,6 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
                 if (cyberMode) {
                   ctx.fillStyle = `rgba(252, 238, 10, ${alpha.toFixed(2)})`;
                   ctx.strokeStyle = '#ffffff';
-                  ctx.shadowColor = '#fcee0a';
-                  ctx.shadowBlur = 10;
                 } else {
                   ctx.fillStyle = isDark
                     ? `rgba(240, 116, 54, ${alpha.toFixed(2)})`
@@ -322,11 +320,14 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
         ctx.fillText(text, Math.min(width - 96, Math.max(96, anchorPoint.x)), tagY);
         ctx.restore();
 
-        // Highlight halo ring on active DNA node
+        // Highlight halo ring on active DNA node (double ring instead of shadowBlur)
         ctx.save();
         if (cyberMode) {
-          ctx.shadowColor = '#fcee0a';
-          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(anchorPoint.x, anchorPoint.y, 15, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(252, 238, 10, 0.3)';
+          ctx.lineWidth = 3;
+          ctx.stroke();
         }
         ctx.beginPath();
         ctx.arc(anchorPoint.x, anchorPoint.y, 11, 0, Math.PI * 2);
@@ -361,7 +362,10 @@ export const RhineDnaHelixStage: React.FC<RhineDnaHelixStageProps> = ({
         rafId = null;
         return;
       }
-      drawFrame(now);
+      if (now - lastDrawMs >= 33) {
+        lastDrawMs = now;
+        drawFrame(now);
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 

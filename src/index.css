@@ -698,15 +698,13 @@ kbd {
 }
 
 [data-cyber="on"] header {
-  background: rgba(6, 10, 22, 0.88) !important;
-  backdrop-filter: blur(12px);
+  background: rgba(6, 10, 22, 0.95) !important;
   border-color: rgba(0, 240, 255, 0.28) !important;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(0, 240, 255, 0.22);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(0, 240, 255, 0.22);
 }
 
 [data-cyber="on"] footer {
-  background: rgba(6, 10, 22, 0.88) !important;
-  backdrop-filter: blur(12px);
+  background: rgba(6, 10, 22, 0.95) !important;
   border-color: rgba(0, 240, 255, 0.26) !important;
 }
 
@@ -732,8 +730,7 @@ kbd {
 }
 
 .cyber-glass-panel {
-  background: rgba(7, 11, 22, 0.84) !important;
-  backdrop-filter: blur(10px);
+  background: rgba(7, 11, 22, 0.92) !important;
   border-color: rgba(0, 240, 255, 0.26) !important;
 }
 
@@ -763,13 +760,12 @@ kbd {
 }
 
 [data-cyber="on"] .db-card {
-  background: rgba(7, 11, 22, 0.93);
-  backdrop-filter: blur(8px);
+  background: rgba(7, 11, 22, 0.95);
   border-color: rgba(0, 240, 255, 0.28);
   box-shadow:
     0 0 0 1px rgba(0, 240, 255, 0.2),
-    0 0 28px rgba(0, 240, 255, 0.08),
-    0 18px 42px rgba(0, 0, 0, 0.72),
+    0 0 24px rgba(0, 240, 255, 0.08),
+    0 16px 38px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(0, 240, 255, 0.22);
   transition: border-color 260ms ease, box-shadow 260ms ease;
 }
@@ -782,7 +778,7 @@ kbd {
   border-width: 2px 0 0 2px;
   border-color: #00f0ff;
   color: #00f0ff;
-  filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.85));
+  box-shadow: -2px -2px 8px -2px rgba(0, 240, 255, 0.65);
   opacity: 0.95;
 }
 
@@ -794,7 +790,7 @@ kbd {
   border-width: 0 2px 2px 0;
   border-color: #fcee0a;
   color: #fcee0a;
-  filter: drop-shadow(0 0 6px rgba(252, 238, 10, 0.85));
+  box-shadow: 2px 2px 8px -2px rgba(252, 238, 10, 0.65);
   opacity: 0.95;
 }
 
