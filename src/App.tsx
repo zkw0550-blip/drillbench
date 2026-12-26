@@ -1,10 +1,21 @@
 import React, { Suspense, useState } from 'react';
-import { AlertCircle, CheckCircle2, CloudDownload, Download, Info, X } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  CloudDownload,
+  Download,
+  Info,
+  RefreshCw,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useBank, useProgress, useSettings, useUI } from './store/AppContext';
 import { TopNav } from './components/layout/TopNav';
 import { RhineBackdrop } from './components/theme/RhineBackdrop';
 import { CyberOverdriveOverlay } from './components/practice/CyberOverdriveOverlay';
 import { DashboardPage } from './pages/DashboardPage';
+import { exportEmergencyLocalSnapshot } from './lib/pwa';
 import { formatDateTime } from './lib/utils';
 
 const BankPage = React.lazy(() =>
@@ -66,6 +77,91 @@ const PageFallback: React.FC = () => (
   </div>
 );
 
+const StartupRecoveryScreen: React.FC = () => {
+  const { initError, retryInit, enterMemoryMode } = useUI();
+  const [retrying, setRetrying] = useState(false);
+
+  return (
+    <div
+      className="flex min-h-screen items-center justify-center p-4"
+      style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+    >
+      <div className="db-card w-full max-w-lg space-y-4 p-6">
+        <div className="flex items-start gap-3">
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] border"
+            style={{
+              borderColor: 'var(--hard)',
+              background: 'var(--hard-soft)',
+              color: 'var(--hard)',
+            }}
+          >
+            <AlertTriangle size={20} />
+          </div>
+          <div>
+            <div className="rhine-micro text-[10px]" style={{ color: 'var(--hard)' }}>
+              TERMINAL RECOVERY // 数据库自救模式
+            </div>
+            <h1 className="mt-1 text-base font-bold">本地数据库暂未响应</h1>
+            <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              可能是其他旧标签页正占用 IndexedDB 连接，或浏览器隐私模式限制了本地存储。你的已有数据不会丢失。
+            </p>
+          </div>
+        </div>
+
+        <div
+          className="rounded-[2px] border px-3 py-2 font-mono-code text-[11px] break-all"
+          style={{
+            borderColor: 'var(--border)',
+            background: 'var(--bg-elevated)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {initError}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={async () => {
+              setRetrying(true);
+              await retryInit();
+              setRetrying(false);
+            }}
+            className="db-btn-primary flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs"
+          >
+            <RefreshCw size={14} className={retrying ? 'animate-spin' : undefined} />
+            {retrying ? '正在释放并重试…' : '释放旧页锁并重试'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void enterMemoryMode()}
+            className="db-btn-ghost flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold"
+          >
+            仅本次用内存模式进入
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button
+            type="button"
+            onClick={exportEmergencyLocalSnapshot}
+            className="inline-flex items-center gap-1 font-medium underline"
+            style={{ color: 'var(--info)' }}
+          >
+            <Download size={12} /> 导出本地设置与缓存备份
+          </button>
+          <span style={{ color: 'var(--text-muted)' }}>
+            关闭其他旧标签页后点击重试即可恢复
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const ModalHost: React.FC = () => {
   const {
     importOpen,
@@ -95,7 +191,7 @@ const ToastStack: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-[60] flex max-w-sm flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 bottom-20 z-[60] flex max-w-sm flex-col gap-2 lg:bottom-4">
       {toasts.map((t) => {
         const color =
           t.tone === 'success'
@@ -140,7 +236,16 @@ const ToastStack: React.FC = () => {
 
 const StatusBanners: React.FC = () => {
   const { settings } = useSettings();
-  const { setSettingsOpen, cloudUpdateAvailable, dismissCloudUpdate } = useUI();
+  const {
+    setSettingsOpen,
+    cloudUpdateAvailable,
+    dismissCloudUpdate,
+    swUpdateAvailable,
+    applySwUpdate,
+    dismissSwUpdate,
+    isOffline,
+    memoryMode,
+  } = useUI();
   const { backupOverdue, exportFullBackup, pullCloudBackup } = useProgress();
   const [pullingUpdate, setPullingUpdate] = useState(false);
 
@@ -154,6 +259,88 @@ const StatusBanners: React.FC = () => {
 
   return (
     <>
+      {swUpdateAvailable && (
+        <div
+          className="relative z-30 border-b px-3 py-1.5 text-xs sm:px-5"
+          style={{
+            borderColor: 'var(--success)',
+            background: settings.cyberPracticeMode
+              ? 'rgba(6, 22, 18, 0.96)'
+              : 'var(--success-soft)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <RefreshCw size={13} style={{ color: 'var(--success)', flexShrink: 0 }} />
+              <span>发现 DrillBench 新版本已就绪，刷新即可体验最新功能与修复</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={applySwUpdate}
+                className="rounded-[2px] px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{ background: 'var(--success)', color: '#050811' }}
+              >
+                立即刷新
+              </button>
+              <button
+                type="button"
+                onClick={dismissSwUpdate}
+                className="rounded-[2px] border px-2 py-0.5 text-[11px]"
+                style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+              >
+                稍后
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isOffline && (
+        <div
+          className="relative z-30 border-b px-3 py-1 text-center text-[11px]"
+          style={{
+            borderColor: 'var(--medium)',
+            background: settings.cyberPracticeMode
+              ? 'rgba(24, 18, 6, 0.96)'
+              : 'var(--medium-soft)',
+            color: 'var(--medium)',
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <WifiOff size={12} /> 当前处于离线状态 · 已缓存题库与刷题功能可正常使用
+          </span>
+        </div>
+      )}
+
+      {memoryMode && (
+        <div
+          className="relative z-30 border-b px-3 py-1.5 text-xs sm:px-5"
+          style={{
+            borderColor: 'var(--hard)',
+            background: settings.cyberPracticeMode
+              ? 'rgba(26, 8, 16, 0.96)'
+              : 'var(--hard-soft)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--hard)' }}>
+              <AlertTriangle size={13} /> 当前处于临时内存模式（刷新后数据不持久），建议及时从云端拉取或导出 JSON
+            </span>
+            <button
+              type="button"
+              onClick={exportFullBackup}
+              className="rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold"
+              style={{ borderColor: 'var(--hard)', color: 'var(--hard)' }}
+            >
+              导出备份
+            </button>
+          </div>
+        </div>
+      )}
+
       {cloudUpdateAvailable && (
         <div
           className="relative z-30 border-b px-3 py-1.5 text-xs sm:px-5"
@@ -208,7 +395,7 @@ const StatusBanners: React.FC = () => {
         </div>
       )}
 
-      {backupOverdue && !backupBannerDismissed && !cloudUpdateAvailable && (
+      {backupOverdue && !backupBannerDismissed && !cloudUpdateAvailable && !swUpdateAvailable && (
         <div
           className="relative z-30 border-b px-3 py-1.5 text-xs sm:px-5"
           style={{
@@ -272,7 +459,11 @@ const StatusBanners: React.FC = () => {
 export const App: React.FC = () => {
   const { settings } = useSettings();
   const { ready } = useBank();
-  const { activeView } = useUI();
+  const { activeView, initError } = useUI();
+
+  if (!ready && initError) {
+    return <StartupRecoveryScreen />;
+  }
 
   if (!ready) {
     return (

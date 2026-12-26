@@ -1,10 +1,28 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+/**
+ * Strips redundant .woff and .ttf fallbacks from katex.min.css so Vite only emits
+ * compact .woff2 fonts (all modern browsers support woff2; saves ~820 KB & 40 files).
+ */
+function katexWoff2OnlyPlugin(): Plugin {
+  return {
+    name: 'katex-woff2-only',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.includes('katex') || !id.endsWith('.css')) return null;
+      const cleaned = code
+        .replace(/,url\([^)]+\.woff\) format\("woff"\)/g, '')
+        .replace(/,url\([^)]+\.ttf\) format\("truetype"\)/g, '');
+      return { code: cleaned, map: null };
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss()],
+  plugins: [katexWoff2OnlyPlugin(), react(), tailwindcss()],
   server: {
     host: '0.0.0.0',
     port: 5173,

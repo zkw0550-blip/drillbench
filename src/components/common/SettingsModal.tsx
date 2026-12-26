@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { CloudDownload, CloudUpload, Download, RefreshCw, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import { estimateStorageStats } from '../../lib/db';
+import type { ReaderFontScale, ReaderLineHeight } from '../../types';
 import { CLOUD_SYNC_VERSION, type CloudGistSummary } from '../../lib/cloudBackup';
 import { GEMINI_MODEL_OPTIONS } from '../../lib/gemini';
 import { formatBytes, formatDateTime } from '../../lib/utils';
@@ -257,7 +258,7 @@ export const SettingsModal: React.FC = () => {
                   />
                 </label>
 
-                <label className="flex cursor-pointer items-center justify-between gap-4">
+                <label className="flex cursor-pointer items-center justify-between gap-4 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div>
                     <div className="text-sm font-medium">平板 / 触屏左右滑动切题</div>
                     <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -271,6 +272,77 @@ export const SettingsModal: React.FC = () => {
                     className="h-4 w-4 accent-[var(--accent)]"
                   />
                 </label>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div>
+                    <div className="text-sm font-medium">题目阅读字号</div>
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      同时调节题干、选项与解析字号（刷题卡右上角 Aa 也可快速调节）
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'sm', label: '小' },
+                        { id: 'md', label: '标准' },
+                        { id: 'lg', label: '大' },
+                        { id: 'xl', label: '特大' },
+                      ] as Array<{ id: ReaderFontScale; label: string }>
+                    ).map((opt) => {
+                      const active = settings.readerFontScale === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateSettings({ readerFontScale: opt.id })}
+                          className="rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition-colors"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium">题目阅读行距</div>
+                    <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      长时间刷题推荐选择「舒适」或「宽松」
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'compact', label: '紧凑' },
+                        { id: 'normal', label: '舒适' },
+                        { id: 'relaxed', label: '宽松' },
+                      ] as Array<{ id: ReaderLineHeight; label: string }>
+                    ).map((opt) => {
+                      const active = settings.readerLineHeight === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateSettings({ readerLineHeight: opt.id })}
+                          className="rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition-colors"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           )}

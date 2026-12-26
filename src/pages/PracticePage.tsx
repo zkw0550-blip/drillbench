@@ -15,6 +15,7 @@ import {
 } from '../lib/sessionPersistence';
 import { generateId, shuffleArray } from '../lib/utils';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
+import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
 import { QuestionCard } from '../components/practice/QuestionCard';
 
 export const PracticePage: React.FC = () => {
@@ -34,6 +35,7 @@ export const PracticePage: React.FC = () => {
     confusionPairs,
     addConfusionPair,
     updateNote,
+    updateSketch,
     openEditQuestionEditor,
     saveSessionRecord,
     setActiveView,
@@ -1310,7 +1312,7 @@ export const PracticePage: React.FC = () => {
 
       {/* Main Split Workspace */}
       {currentQuestion ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
+        <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[1fr_260px] lg:pb-0">
           <QuestionCard
             question={currentQuestion}
             progress={progressMap[currentQuestion.id]}
@@ -1327,6 +1329,7 @@ export const PracticePage: React.FC = () => {
             onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
             confusionPairs={confusionPairs}
             onSaveConfusionPair={addConfusionPair}
+            onSaveSketch={(strokes) => updateSketch(currentQuestion.id, strokes)}
             swipeEnabled={settings.swipeNavEnabled}
             cyberMode={isCyber}
             noteExpanded={noteExpanded}
@@ -1371,7 +1374,7 @@ export const PracticePage: React.FC = () => {
             onNext={() => handleJump(index + 1)}
           />
 
-          <div className="lg:sticky lg:top-[70px] lg:self-start">
+          <div className="hidden lg:sticky lg:top-[70px] lg:block lg:self-start">
             <AnswerSheet
               items={sheetItems}
               currentIndex={index}
@@ -1380,6 +1383,13 @@ export const PracticePage: React.FC = () => {
               subtitle={`${submittedCount}/${sessionQuestions.length}`}
             />
           </div>
+
+          <MobileAnswerSheetBar
+            items={sheetItems}
+            currentIndex={index}
+            onJump={handleJump}
+            cyberMode={isCyber}
+          />
         </div>
       ) : (
         <div className="db-card py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>

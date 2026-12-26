@@ -20,6 +20,7 @@ import type {
   Question,
   QuestionProgress,
   SessionRecord,
+  SketchStroke,
   SRSRating,
 } from '../types';
 import {
@@ -30,6 +31,7 @@ import {
   DEFAULT_SETTINGS,
   deleteQuestions as dbDeleteQuestions,
   deleteRecord as dbDeleteRecord,
+  enableMemoryFallbackMode,
   INITIALIZED_STORAGE_KEY,
   loadAllData,
   loadSettings,
@@ -40,8 +42,10 @@ import {
   putQuestions,
   putRecord,
   replaceAllData,
+  requestOtherTabsReleaseDB,
   saveSettings,
 } from '../lib/db';
+import { applyServiceWorkerUpdate, registerPWA } from '../lib/pwa';
 import {
   clearActivePracticeSessionAsync,
   clearActiveReviewSessionAsync,
@@ -139,6 +143,14 @@ export interface UIContextValue {
   cloudStatus: CloudStatusMessage | null;
   cloudUpdateAvailable: CloudUpdateNotice | null;
   dismissCloudUpdate: () => void;
+  initError: string | null;
+  memoryMode: boolean;
+  retryInit: () => Promise<void>;
+  enterMemoryMode: () => Promise<void>;
+  swUpdateAvailable: boolean;
+  applySwUpdate: () => void;
+  dismissSwUpdate: () => void;
+  isOffline: boolean;
 }
 
 export interface BankContextValue {
@@ -185,6 +197,7 @@ export interface ProgressContextValue {
   addConfusionPair: (pair: Omit<ConfusionPair, 'id' | 'createdAt'>) => void;
   deleteConfusionPair: (id: string) => void;
   updateNote: (questionId: string, note: string) => void;
+  updateSketch: (questionId: string, strokes: SketchStroke[]) => void;
   enrollInSRS: (questionIds: string[]) => Promise<number>;
   saveSessionRecord: (record: SessionRecord) => Promise<void>;
   deleteSessionRecord: (id: string) => Promise<void>;
@@ -263,6 +276,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [cloudStatus, setCloudStatus] = useState<CloudStatusMessage | null>(null);
   const [cloudUpdateAvailable, setCloudUpdateAvailable] = useState<CloudUpdateNotice | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [memoryMode, setMemoryMode] = useState(false);
+  const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
 
   // Mirror refs for synchronous reads inside callbacks
   const questionsRef = useRef(questions);
@@ -315,63 +334,133 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudUpdateAvailable(null);
   }, []);
 
-  // Apply theme, accent, cyber mode & intensity attributes
+  const applySwUpdate = useCallback(() => {
+    applyServiceWorkerUpdate();
+  }, []);
+
+  const dismissSwUpdate = useCallback(() => {
+    setSwUpdateAvailable(false);
+  }, []);
+
+  // Register PWA Service Worker for offline practice & update notifications
+  useEffect(() => {
+    const cleanup = registerPWA({
+      onUpdateAvailable: () => setSwUpdateAvailable(true),
+    });
+    return cleanup;
+  }, []);
+
+  // Track online / offline network status
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Apply theme, accent, cyber mode, intensity & reader typography attributes
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.accent = settings.accentColor;
     document.documentElement.dataset.cyber = settings.cyberPracticeMode ? 'on' : 'off';
     document.documentElement.dataset.cyberIntensity = settings.cyberIntensity;
-  }, [settings.theme, settings.accentColor, settings.cyberPracticeMode, settings.cyberIntensity]);
+    document.documentElement.dataset.fontScale = settings.readerFontScale;
+    document.documentElement.dataset.lineHeight = settings.readerLineHeight;
+  }, [
+    settings.theme,
+    settings.accentColor,
+    settings.cyberPracticeMode,
+    settings.cyberIntensity,
+    settings.readerFontScale,
+    settings.readerLineHeight,
+  ]);
 
-  // Initial load from IndexedDB v2 + auto-seed demo questions on very first visit
+  const runInit = useCallback(async (isMounted: () => boolean = () => true) => {
+    try {
+      setInitError(null);
+      const loaded = await loadAllData();
+      let initialQuestions = loaded.questions;
+      const alreadyInit = localStorage.getItem(INITIALIZED_STORAGE_KEY) === '1';
+
+      if (!alreadyInit && initialQuestions.length === 0) {
+        const samples = buildSampleQuestions();
+        await putQuestions(samples);
+        localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+        initialQuestions = samples;
+      } else if (!alreadyInit) {
+        localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
+      }
+
+      if (!isMounted()) return;
+      const pMap: Record<string, QuestionProgress> = {};
+      for (const p of loaded.progress) pMap[p.questionId] = p;
+      const dMap: Record<string, DailyActivity> = {};
+      for (const d of loaded.dailyLogs) dMap[d.date] = d;
+
+      questionsRef.current = initialQuestions;
+      progressRef.current = pMap;
+      recordsRef.current = loaded.records;
+      dailyRef.current = dMap;
+      attemptEventsRef.current = loaded.attemptEvents;
+
+      setQuestions(initialQuestions);
+      setProgressMap(pMap);
+      setRecords(loaded.records);
+      setDailyLogs(dMap);
+      setAttemptEvents(loaded.attemptEvents);
+      setReady(true);
+    } catch (err) {
+      console.error('Failed to load IndexedDB:', err);
+      if (isMounted()) {
+        setInitError(
+          err instanceof Error ? err.message : '本地数据库初始化失败，可能被其他标签页占用或被浏览器隐私模式限制',
+        );
+      }
+    }
+  }, []);
+
+  const retryInit = useCallback(async () => {
+    requestOtherTabsReleaseDB();
+    setInitError(null);
+    await new Promise((r) => setTimeout(r, 240));
+    await runInit();
+  }, [runInit]);
+
+  const enterMemoryMode = useCallback(async () => {
+    enableMemoryFallbackMode();
+    setMemoryMode(true);
+    setInitError(null);
+    const samples = buildSampleQuestions();
+    await putQuestions(samples);
+    questionsRef.current = samples;
+    progressRef.current = {};
+    recordsRef.current = [];
+    dailyRef.current = {};
+    attemptEventsRef.current = [];
+    setQuestions(samples);
+    setProgressMap({});
+    setRecords([]);
+    setDailyLogs({});
+    setAttemptEvents([]);
+    setReady(true);
+    notify('已进入临时内存模式：刷新后数据不会保留，请及时导出 JSON 或云同步', 'warning');
+  }, [notify]);
+
+  // Initial load from IndexedDB + auto-seed demo questions on very first visit
   useEffect(() => {
     let active = true;
     if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
       void navigator.storage.persist().catch(() => {});
     }
-    (async () => {
-      try {
-        const loaded = await loadAllData();
-        let initialQuestions = loaded.questions;
-        const alreadyInit = localStorage.getItem(INITIALIZED_STORAGE_KEY) === '1';
-
-        if (!alreadyInit && initialQuestions.length === 0) {
-          const samples = buildSampleQuestions();
-          await putQuestions(samples);
-          localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
-          initialQuestions = samples;
-        } else if (!alreadyInit) {
-          localStorage.setItem(INITIALIZED_STORAGE_KEY, '1');
-        }
-
-        if (!active) return;
-        const pMap: Record<string, QuestionProgress> = {};
-        for (const p of loaded.progress) pMap[p.questionId] = p;
-        const dMap: Record<string, DailyActivity> = {};
-        for (const d of loaded.dailyLogs) dMap[d.date] = d;
-
-        questionsRef.current = initialQuestions;
-        progressRef.current = pMap;
-        recordsRef.current = loaded.records;
-        dailyRef.current = dMap;
-        attemptEventsRef.current = loaded.attemptEvents;
-
-        setQuestions(initialQuestions);
-        setProgressMap(pMap);
-        setRecords(loaded.records);
-        setDailyLogs(dMap);
-        setAttemptEvents(loaded.attemptEvents);
-      } catch (err) {
-        console.error('Failed to load IndexedDB:', err);
-        if (active) notify('本地数据库初始化失败，请检查浏览器隐私设置', 'error');
-      } finally {
-        if (active) setReady(true);
-      }
-    })();
+    void runInit(() => active);
     return () => {
       active = false;
     };
-  }, [notify]);
+  }, [runInit]);
 
   // Global keyboard shortcuts: Ctrl+K search, ? cheatsheet
   useEffect(() => {
@@ -772,6 +861,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateNote = useCallback((questionId: string, note: string) => {
     const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
     const next: QuestionProgress = { ...prev, note };
+    progressRef.current = { ...progressRef.current, [questionId]: next };
+    setProgressMap((p) => ({ ...p, [questionId]: next }));
+    void putProgress(next);
+  }, []);
+
+  const updateSketch = useCallback((questionId: string, strokes: SketchStroke[]) => {
+    const prev = progressRef.current[questionId] ?? emptyProgress(questionId);
+    const next: QuestionProgress = {
+      ...prev,
+      sketch: strokes.length > 0 ? strokes : undefined,
+    };
     progressRef.current = { ...progressRef.current, [questionId]: next };
     setProgressMap((p) => ({ ...p, [questionId]: next }));
     void putProgress(next);
@@ -1293,6 +1393,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudStatus,
       cloudUpdateAvailable,
       dismissCloudUpdate,
+      initError,
+      memoryMode,
+      retryInit,
+      enterMemoryMode,
+      swUpdateAvailable,
+      applySwUpdate,
+      dismissSwUpdate,
+      isOffline,
     }),
     [
       activeView,
@@ -1319,6 +1427,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudStatus,
       cloudUpdateAvailable,
       dismissCloudUpdate,
+      initError,
+      memoryMode,
+      retryInit,
+      enterMemoryMode,
+      swUpdateAvailable,
+      applySwUpdate,
+      dismissSwUpdate,
+      isOffline,
     ],
   );
 
@@ -1372,6 +1488,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addConfusionPair,
       deleteConfusionPair,
       updateNote,
+      updateSketch,
       enrollInSRS,
       saveSessionRecord,
       deleteSessionRecord,
@@ -1405,6 +1522,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addConfusionPair,
       deleteConfusionPair,
       updateNote,
+      updateSketch,
       enrollInSRS,
       saveSessionRecord,
       deleteSessionRecord,

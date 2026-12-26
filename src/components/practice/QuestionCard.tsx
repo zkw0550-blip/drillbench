@@ -11,6 +11,7 @@ import {
   EyeOff,
   Flag,
   NotebookPen,
+  PenTool,
   Plus,
   RotateCcw,
   Sparkles,
@@ -18,7 +19,17 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import type { ConfusionPair, MistakeReason, Question, QuestionProgress, SRSRating } from '../../types';
+import type {
+  ConfusionPair,
+  MistakeReason,
+  Question,
+  QuestionProgress,
+  ReaderFontScale,
+  ReaderLineHeight,
+  SketchStroke,
+  SRSRating,
+} from '../../types';
+import { useSettings } from '../../store/AppContext';
 import { previewIntervals } from '../../lib/srs';
 import { evaluateAnswer } from '../../lib/scoring';
 import { questionHexTag } from '../../lib/cyberFx';
@@ -31,6 +42,7 @@ import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
 import { RichContent } from '../common/RichContent';
+import { QuestionSketchPad } from './QuestionSketchPad';
 
 export interface QuestionCardProps {
   question: Question;
@@ -64,6 +76,7 @@ export interface QuestionCardProps {
   onSetMistakeReason?: (reason: MistakeReason | undefined) => void;
   confusionPairs?: ConfusionPair[];
   onSaveConfusionPair?: (pair: Omit<ConfusionPair, 'id' | 'createdAt'>) => void;
+  onSaveSketch?: (strokes: SketchStroke[]) => void;
   swipeEnabled?: boolean;
   cyberMode?: boolean;
   extraFooter?: React.ReactNode;
@@ -101,22 +114,32 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onSetMistakeReason,
   confusionPairs,
   onSaveConfusionPair,
+  onSaveSketch,
   swipeEnabled = false,
   cyberMode = false,
   extraFooter,
 }) => {
+  const { settings: readerSettings, updateSettings } = useSettings();
   const [localNoteOpen, setLocalNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState(progress?.note ?? '');
   const [notePreview, setNotePreview] = useState(false);
   const [showContrastManual, setShowContrastManual] = useState(false);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
+  const [sketchEditing, setSketchEditing] = useState(false);
+  const [sketchVisible, setSketchVisible] = useState(true);
 
   const isNoteOpen = noteExpanded !== undefined ? noteExpanded : localNoteOpen;
   const toggleNote = onToggleNote ?? (() => setLocalNoteOpen((v) => !v));
 
   useEffect(() => {
     setNoteDraft(progress?.note ?? '');
-    setShowContrastManual(false);
   }, [question.id, progress?.note]);
+
+  useEffect(() => {
+    setShowContrastManual(false);
+    setSketchEditing(false);
+    setFontMenuOpen(false);
+  }, [question.id]);
 
   const showResult =
     mode === 'recite'
@@ -210,7 +233,144 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="relative flex items-center gap-1">
+          {/* Reader Typography Aa Popover */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setFontMenuOpen((v) => !v)}
+              className="flex h-8 w-8 items-center justify-center rounded-md border font-mono-code text-[11px] font-bold transition-colors hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: fontMenuOpen ? 'var(--accent)' : 'var(--border)',
+                background: fontMenuOpen ? 'var(--accent-soft)' : 'transparent',
+                color: fontMenuOpen ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="调节字号与行距"
+              aria-label="调节字号与行距"
+            >
+              Aa
+            </button>
+            {fontMenuOpen && (
+              <div
+                className="absolute top-9 right-0 z-30 w-52 space-y-2.5 rounded-md border p-3 shadow-xl"
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
+              >
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    字号大小
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'sm', label: '小' },
+                        { id: 'md', label: '标' },
+                        { id: 'lg', label: '大' },
+                        { id: 'xl', label: '特' },
+                      ] as Array<{ id: ReaderFontScale; label: string }>
+                    ).map((opt) => {
+                      const active = readerSettings.readerFontScale === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateSettings({ readerFontScale: opt.id })}
+                          className="rounded-[2px] border py-1 text-[11px] font-semibold"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <div className="mb-1 text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    行距密度
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'compact', label: '紧凑' },
+                        { id: 'normal', label: '舒适' },
+                        { id: 'relaxed', label: '宽松' },
+                      ] as Array<{ id: ReaderLineHeight; label: string }>
+                    ).map((opt) => {
+                      const active = readerSettings.readerLineHeight === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateSettings({ readerLineHeight: opt.id })}
+                          className="rounded-[2px] border py-1 text-[11px] font-semibold"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {onSaveSketch && (
+            <button
+              type="button"
+              onClick={() => {
+                if (sketchEditing) {
+                  setSketchEditing(false);
+                } else {
+                  setSketchVisible(true);
+                  setSketchEditing(true);
+                }
+              }}
+              className="relative flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: sketchEditing
+                  ? 'var(--accent)'
+                  : progress?.sketch?.length
+                    ? 'var(--info)'
+                    : 'var(--border)',
+                background: sketchEditing ? 'var(--accent-soft)' : 'transparent',
+                color: sketchEditing
+                  ? 'var(--accent)'
+                  : progress?.sketch?.length
+                    ? 'var(--info)'
+                    : 'var(--text-secondary)',
+              }}
+              title={sketchEditing ? '完成手写批注' : '手写笔 / 荧光笔批注'}
+              aria-label="手写批注"
+            >
+              <PenTool size={14} />
+              {Boolean(progress?.sketch?.length) && !sketchEditing && (
+                <span
+                  className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+                  style={{ background: 'var(--info)' }}
+                />
+              )}
+            </button>
+          )}
+          {onSaveSketch && Boolean(progress?.sketch?.length) && !sketchEditing && (
+            <button
+              type="button"
+              onClick={() => setSketchVisible((v) => !v)}
+              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+              title={sketchVisible ? '隐藏手写批注' : '显示手写批注'}
+            >
+              {sketchVisible ? <Eye size={13} /> : <EyeOff size={13} />}
+            </button>
+          )}
+
           {mode !== 'exam' && onAskGemini && (
             <button
               type="button"
@@ -304,10 +464,20 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       </div>
 
       {/* Body */}
-      <div className="space-y-5 p-4 sm:p-6">
+      <div className="relative space-y-5 p-4 sm:p-6">
+        {onSaveSketch && (
+          <QuestionSketchPad
+            strokes={progress?.sketch ?? []}
+            editing={sketchEditing}
+            visible={sketchVisible}
+            onChange={onSaveSketch}
+            onCloseEditing={() => setSketchEditing(false)}
+          />
+        )}
+
         {/* Stem */}
         <div
-          className={cn('text-[15px] leading-relaxed', cyberMode && 'cyber-stem-box text-[15.5px]')}
+          className={cn('q-stem-text', cyberMode && 'cyber-stem-box')}
           style={{ color: 'var(--text-primary)' }}
         >
           <RichContent content={question.stem} />
@@ -372,7 +542,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   disabled={!clickable}
                   onClick={() => clickable && onSelectOption(opt.key)}
                   className={cn(
-                    'touch-target-opt flex min-h-[52px] w-full items-start gap-3 rounded-[3px] border px-4 py-3.5 text-left transition-all lg:min-h-[46px] lg:px-3.5 lg:py-3',
+                    'touch-target-opt flex min-h-[54px] w-full items-start gap-3 rounded-[3px] border px-4 py-3.5 text-left transition-all lg:min-h-[46px] lg:px-3.5 lg:py-3',
                     clickable && 'cursor-pointer hover:border-[var(--accent)]',
                     cyberMode && 'cyber-option',
                     cyberMode && showResult && isCorrectOpt && 'cyber-option-correct',
@@ -394,7 +564,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   >
                     {opt.key}
                   </span>
-                  <div className="min-w-0 flex-1 text-sm" style={{ color: 'var(--text-primary)' }}>
+                  <div className="q-opt-text min-w-0 flex-1" style={{ color: 'var(--text-primary)' }}>
                     <RichContent content={opt.text} />
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5 self-center">
@@ -617,7 +787,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             {question.explanation ? (
               <div
                 className={cn(
-                  'border-t pt-3 text-sm',
+                  'q-exp-text border-t pt-3',
                   cyberMode && 'cyber-explanation-panel',
                 )}
                 style={{

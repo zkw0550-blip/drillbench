@@ -30,6 +30,7 @@ export const ReviewPage: React.FC = () => {
     confusionPairs,
     addConfusionPair,
     updateNote,
+    updateSketch,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
@@ -310,6 +311,7 @@ export const ReviewPage: React.FC = () => {
           onSetMistakeReason={(reason) => setMistakeReason(currentQuestion.id, reason)}
           confusionPairs={confusionPairs}
           onSaveConfusionPair={addConfusionPair}
+          onSaveSketch={(strokes) => updateSketch(currentQuestion.id, strokes)}
           selectedAnswer={selected}
           submitted={submitted}
           revealed={revealed}

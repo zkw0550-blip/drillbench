@@ -57,6 +57,16 @@ export interface AttemptEvent {
   device?: string;
 }
 
+export type ReaderFontScale = 'sm' | 'md' | 'lg' | 'xl';
+export type ReaderLineHeight = 'compact' | 'normal' | 'relaxed';
+
+export interface SketchStroke {
+  tool: 'pen' | 'highlighter';
+  color: string;
+  width: number;
+  points: Array<[number, number]>;
+}
+
 export interface QuestionProgress {
   questionId: string;
   attempts: number;
@@ -70,6 +80,7 @@ export interface QuestionProgress {
   mistakeReason?: MistakeReason;
   bookmarked: boolean;
   note: string;
+  sketch?: SketchStroke[];
   srs?: SRSState;
 }
 
@@ -138,6 +149,8 @@ export interface AppSettings {
   fastAutoNextOnCorrect: boolean;
   preservePracticeHistory: boolean;
   swipeNavEnabled: boolean;
+  readerFontScale: ReaderFontScale;
+  readerLineHeight: ReaderLineHeight;
   lastBackupAt: number;
   backupReminderDays: number;
   githubGistToken: string;

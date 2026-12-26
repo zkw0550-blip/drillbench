@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "katex/dist/katex.min.css";
 
 :root,
 [data-theme="light"] {
@@ -1246,4 +1245,63 @@ kbd {
 
 .touch-target-opt {
   touch-action: manipulation;
+}
+
+/* Reader Typography Controls (Font Size & Line Height) */
+:root {
+  --q-stem-size: 15px;
+  --q-opt-size: 14px;
+  --q-exp-size: 14px;
+  --q-line-height: 1.65;
+}
+
+[data-font-scale="sm"] {
+  --q-stem-size: 13.5px;
+  --q-opt-size: 12.5px;
+  --q-exp-size: 12.5px;
+}
+
+[data-font-scale="md"] {
+  --q-stem-size: 15px;
+  --q-opt-size: 14px;
+  --q-exp-size: 14px;
+}
+
+[data-font-scale="lg"] {
+  --q-stem-size: 17px;
+  --q-opt-size: 16px;
+  --q-exp-size: 15.5px;
+}
+
+[data-font-scale="xl"] {
+  --q-stem-size: 19px;
+  --q-opt-size: 17.5px;
+  --q-exp-size: 17px;
+}
+
+[data-line-height="compact"] {
+  --q-line-height: 1.42;
+}
+
+[data-line-height="normal"] {
+  --q-line-height: 1.65;
+}
+
+[data-line-height="relaxed"] {
+  --q-line-height: 1.92;
+}
+
+.q-stem-text {
+  font-size: var(--q-stem-size);
+  line-height: var(--q-line-height);
+}
+
+.q-opt-text {
+  font-size: var(--q-opt-size);
+  line-height: var(--q-line-height);
+}
+
+.q-exp-text {
+  font-size: var(--q-exp-size);
+  line-height: var(--q-line-height);
 }

@@ -8,7 +8,7 @@ import type {
   SessionRecord,
 } from '../types';
 
-export const CLOUD_SYNC_VERSION = 'v2.2';
+export const CLOUD_SYNC_VERSION = 'v2.3';
 export const GIST_BACKUP_FILENAME = 'drillbench-backup.json';
 export const GIST_CHUNK_THRESHOLD = 900_000;
 export const GIST_CHUNK_SIZE = 800_000;
@@ -581,6 +581,7 @@ export function mergeBackupPayloads(
       mistakeReason: newer.mistakeReason ?? older.mistakeReason,
       bookmarked: Boolean(a.bookmarked || b.bookmarked),
       note,
+      sketch: newer.sketch?.length ? newer.sketch : older.sketch,
       srs: bSrsTime >= aSrsTime ? (b.srs ?? a.srs) : (a.srs ?? b.srs),
     });
   }

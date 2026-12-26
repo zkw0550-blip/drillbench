@@ -470,4 +470,43 @@ describe('cloudBackup', () => {
     expect(res.description).toContain('Android/平板');
     expect(res.updatedAt).toBe(Date.parse('2026-12-25T11:30:00Z'));
   });
+
+  it('preserves stylus sketch strokes when merging progress', () => {
+    const strokes = [
+      { tool: 'pen' as const, color: '#ef4444', width: 2.5, points: [[0.1, 0.2], [0.3, 0.4]] as Array<[number, number]> },
+    ];
+    const local = makePayload({
+      progress: [
+        {
+          questionId: 'q1',
+          attempts: 1,
+          correctCount: 1,
+          wrongCount: 0,
+          consecutiveCorrect: 1,
+          lastAttemptAt: 100,
+          inWrongBook: false,
+          bookmarked: false,
+          note: '',
+          sketch: strokes,
+        },
+      ],
+    });
+    const remote = makePayload({
+      progress: [
+        {
+          questionId: 'q1',
+          attempts: 1,
+          correctCount: 1,
+          wrongCount: 0,
+          consecutiveCorrect: 1,
+          lastAttemptAt: 200,
+          inWrongBook: false,
+          bookmarked: false,
+          note: '',
+        },
+      ],
+    });
+    const merged = mergeBackupPayloads(local, remote);
+    expect(merged.progress[0].sketch).toEqual(strokes);
+  });
 });

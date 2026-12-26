@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadAllData, putDraft, resetDBConnectionForTests } from '../src/lib/db';
+import {
+  enableMemoryFallbackMode,
+  isMemoryFallbackMode,
+  loadAllData,
+  putDraft,
+  putQuestions,
+  resetDBConnectionForTests,
+} from '../src/lib/db';
 
 describe('db versionless core open and separate aux DB', () => {
   afterEach(() => {
@@ -114,5 +121,31 @@ describe('db versionless core open and separate aux DB', () => {
     const saved = await putDraft('drillbench_active_practice_v1', { ok: true });
     expect(saved).toBe(true);
     expect(auxDraftMap.get('drillbench_active_practice_v1')).toEqual({ ok: true });
+  });
+
+  it('supports temporary in-memory fallback mode when IndexedDB is unavailable', async () => {
+    enableMemoryFallbackMode();
+    expect(isMemoryFallbackMode()).toBe(true);
+
+    await putQuestions([
+      {
+        id: 'mem_q1',
+        type: 'single',
+        stem: 'Memory question',
+        options: [{ key: 'A', text: '1' }],
+        answer: ['A'],
+        explanation: '',
+        subject: '医学心理学',
+        chapter: '第1章',
+        tags: [],
+        difficulty: 'easy',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    await putDraft('draft_k', { step: 2 });
+
+    const loaded = await loadAllData();
+    expect(loaded.questions.map((q) => q.id)).toEqual(['mem_q1']);
   });
 });

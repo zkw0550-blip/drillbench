@@ -3,6 +3,7 @@ import { Eye, EyeOff, FileText } from 'lucide-react';
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
+import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
 import { QuestionCard } from '../components/practice/QuestionCard';
 
 export const RecitePage: React.FC = () => {
@@ -19,6 +20,7 @@ export const RecitePage: React.FC = () => {
     confusionPairs,
     addConfusionPair,
     updateNote,
+    updateSketch,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
@@ -256,7 +258,7 @@ export const RecitePage: React.FC = () => {
       </div>
 
       {currentQ ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_250px]">
+        <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[1fr_250px] lg:pb-0">
           <QuestionCard
             question={currentQ}
             progress={progressMap[currentQ.id]}
@@ -278,6 +280,7 @@ export const RecitePage: React.FC = () => {
             onEditQuestion={() => openEditQuestionEditor(currentQ)}
             confusionPairs={confusionPairs}
             onSaveConfusionPair={addConfusionPair}
+            onSaveSketch={(strokes) => updateSketch(currentQ.id, strokes)}
             onSaveNote={(note) => {
               updateNote(currentQ.id, note);
               notify('笔记已保存', 'success');
@@ -293,7 +296,7 @@ export const RecitePage: React.FC = () => {
             onNext={() => setIndex((i) => Math.min(list.length - 1, i + 1))}
           />
 
-          <div className="lg:sticky lg:top-[70px] lg:self-start">
+          <div className="hidden lg:sticky lg:top-[70px] lg:block lg:self-start">
             <AnswerSheet
               items={sheetItems}
               currentIndex={safeIdx}
@@ -304,6 +307,14 @@ export const RecitePage: React.FC = () => {
               showLegend={false}
             />
           </div>
+
+          <MobileAnswerSheetBar
+            items={sheetItems}
+            currentIndex={safeIdx}
+            onJump={setIndex}
+            title="题目速览"
+            cyberMode={settings.cyberPracticeMode}
+          />
         </div>
       ) : (
         <div className="db-card py-14 text-center text-sm" style={{ color: 'var(--text-muted)' }}>

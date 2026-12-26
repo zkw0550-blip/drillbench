@@ -20,6 +20,7 @@ import { useApp } from '../store/AppContext';
 import { evaluateAnswer } from '../lib/scoring';
 import { formatDuration, generateId, shuffleArray } from '../lib/utils';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
+import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
 import { QuestionCard } from '../components/practice/QuestionCard';
 import { formatAnswerDisplay, TypeBadge } from '../components/common/Badges';
 import { RichContent } from '../components/common/RichContent';
@@ -585,7 +586,7 @@ export const ExamPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
+        <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[1fr_260px] lg:pb-0">
           {currentItem && (
             <QuestionCard
               question={{ ...currentItem.question, options: currentItem.displayOptions }}
@@ -618,7 +619,7 @@ export const ExamPage: React.FC = () => {
             />
           )}
 
-          <div className="lg:sticky lg:top-[126px] lg:self-start">
+          <div className="hidden lg:sticky lg:top-[126px] lg:block lg:self-start">
             <AnswerSheet
               items={sheetItems}
               currentIndex={index}
@@ -637,6 +638,23 @@ export const ExamPage: React.FC = () => {
               }
             />
           </div>
+
+          <MobileAnswerSheetBar
+            items={sheetItems}
+            currentIndex={index}
+            onJump={setIndex}
+            isExam
+            cyberMode={settings.cyberPracticeMode}
+            drawerFooter={
+              <button
+                type="button"
+                onClick={() => setConfirmSubmitOpen(true)}
+                className="db-btn-primary w-full py-2 text-xs"
+              >
+                提交试卷
+              </button>
+            }
+          />
         </div>
 
         {/* Pause Modal */}

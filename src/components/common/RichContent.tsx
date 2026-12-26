@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
-import { renderRichText } from '../../lib/richText';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { needsHeavyRichText, renderBasicRichText, renderRichTextAsync } from '../../lib/richText';
 import { cn } from '../../lib/utils';
 
 interface RichContentProps {
@@ -8,7 +8,24 @@ interface RichContentProps {
 }
 
 export const RichContent: React.FC<RichContentProps> = ({ content, className }) => {
-  const html = useMemo(() => renderRichText(content), [content]);
+  const basicHtml = useMemo(() => renderBasicRichText(content), [content]);
+  const isHeavy = useMemo(() => needsHeavyRichText(content), [content]);
+  const [enhanced, setEnhanced] = useState<{ source: string; html: string } | null>(null);
+
+  useEffect(() => {
+    if (!isHeavy) return;
+    let cancelled = false;
+    void renderRichTextAsync(content).then((rendered) => {
+      if (!cancelled) {
+        setEnhanced({ source: content, html: rendered });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [content, isHeavy]);
+
+  const html = isHeavy && enhanced && enhanced.source === content ? enhanced.html : basicHtml;
 
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
@@ -18,15 +35,18 @@ export const RichContent: React.FC<RichContentProps> = ({ content, className }) 
     e.stopPropagation();
     const code = btn.getAttribute('data-copy-code') ?? '';
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(code).then(() => {
-        const orig = btn.textContent;
-        btn.textContent = '已复制';
-        setTimeout(() => {
-          btn.textContent = orig || '复制代码';
-        }, 1200);
-      }).catch(() => {
-        // ignore clipboard error
-      });
+      navigator.clipboard
+        .writeText(code)
+        .then(() => {
+          const orig = btn.textContent;
+          btn.textContent = '已复制';
+          setTimeout(() => {
+            btn.textContent = orig || '复制代码';
+          }, 1200);
+        })
+        .catch(() => {
+          // ignore clipboard error
+        });
     }
   }, []);
 
