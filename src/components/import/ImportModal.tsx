@@ -73,6 +73,9 @@ export const ImportModal: React.FC = () => {
   const [drafts, setDrafts] = useState<ParsedQuestionDraft[]>([]);
   const [onlyWarnings, setOnlyWarnings] = useState(false);
   const [duplicateStrategy, setDuplicateStrategy] = useState<ImportDuplicateStrategy>('update');
+  const [pruneMissing, setPruneMissing] = useState(false);
+  const [pruneExcludedIds, setPruneExcludedIds] = useState<Set<string>>(new Set());
+  const [prunePreviewOpen, setPrunePreviewOpen] = useState(false);
 
   // Batch defaults
   const [defaultSubject, setDefaultSubject] = useState('');
@@ -114,6 +117,9 @@ export const ImportModal: React.FC = () => {
     setLoading(false);
     setSubjectExplicitlySet(false);
     setChapterExplicitlySet(false);
+    setPruneMissing(false);
+    setPruneExcludedIds(new Set());
+    setPrunePreviewOpen(false);
   };
 
   const handleClose = () => {
@@ -273,19 +279,41 @@ export const ImportModal: React.FC = () => {
   );
 
   const importPlan = useMemo(
-    () => planQuestionImport(questions, importPayload, duplicateStrategy),
-    [questions, importPayload, duplicateStrategy],
+    () =>
+      planQuestionImport(questions, importPayload, duplicateStrategy, {
+        pruneMissingInSameSubject: pruneMissing && duplicateStrategy !== 'append',
+      }),
+    [questions, importPayload, duplicateStrategy, pruneMissing],
+  );
+
+  const activePruneQuestions = useMemo(() => {
+    if (!pruneMissing || duplicateStrategy === 'append') return [];
+    return importPlan.missingInSameSubject.filter((q) => !pruneExcludedIds.has(q.id));
+  }, [pruneMissing, duplicateStrategy, importPlan.missingInSameSubject, pruneExcludedIds]);
+
+  const activePruneIds = useMemo(
+    () => activePruneQuestions.map((q) => q.id),
+    [activePruneQuestions],
   );
 
   const handleConfirmImport = async () => {
     if (importPayload.length === 0) return;
     setImporting(true);
     try {
-      const { added, updated, skipped } = await addQuestions(importPayload, duplicateStrategy);
+      const shouldPrune = pruneMissing && duplicateStrategy !== 'append';
+      const { added, updated, skipped, deleted } = await addQuestions(
+        importPayload,
+        duplicateStrategy,
+        {
+          pruneMissingInSameSubject: shouldPrune,
+          deleteQuestionIds: shouldPrune ? activePruneIds : [],
+        },
+      );
       const parts: string[] = [];
       if (added > 0) parts.push(`新增 ${added} 题`);
       if (updated > 0) parts.push(`原地更新 ${updated} 题（已保留错题/收藏/进度）`);
       if (skipped > 0) parts.push(`跳过 ${skipped} 道重复题`);
+      if (deleted > 0) parts.push(`删减同科目多余旧题 ${deleted} 题`);
       notify(parts.length > 0 ? `导入完成：${parts.join('，')}` : '未发生题库变更', 'success');
       handleClose();
     } catch (err) {
@@ -351,6 +379,12 @@ export const ImportModal: React.FC = () => {
                 {importPlan.skipped > 0 && (
                   <span style={{ color: 'var(--text-muted)' }}> · 跳过 {importPlan.skipped} 题</span>
                 )}
+                {activePruneIds.length > 0 && (
+                  <span style={{ color: 'var(--hard)' }}>
+                    {' '}
+                    · 将删减同科目多余旧题 {activePruneIds.length} 题
+                  </span>
+                )}
                 {stats.warn > 0 && (
                   <span style={{ color: 'var(--medium)' }}> · {stats.warn} 题存在待确认提示</span>
                 )}
@@ -362,18 +396,27 @@ export const ImportModal: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={(importPlan.added === 0 && importPlan.updated === 0) || importing}
+                disabled={(importPlan.added === 0 && importPlan.updated === 0 && activePruneIds.length === 0) || importing}
                 onClick={handleConfirmImport}
                 className="db-btn-primary flex items-center gap-1.5 px-4 py-1.5 text-xs"
               >
                 <Check size={14} />
                 {importing
                   ? '导入中...'
-                  : importPlan.added === 0 && importPlan.updated > 0
-                    ? `确认更新 ${importPlan.updated} 题（保留进度）`
-                    : importPlan.added > 0 && importPlan.updated > 0
-                      ? `确认导入（新增 ${importPlan.added} / 更新 ${importPlan.updated}）`
-                      : `确认导入 ${importPlan.added} 题`}
+                  : (() => {
+                      const bits: string[] = [];
+                      if (importPlan.added > 0) bits.push(`新增 ${importPlan.added}`);
+                      if (importPlan.updated > 0) bits.push(`更新 ${importPlan.updated}`);
+                      if (activePruneIds.length > 0) bits.push(`删减 ${activePruneIds.length}`);
+                      if (bits.length === 0) return '确认导入 0 题';
+                      if (bits.length === 1 && importPlan.updated > 0) {
+                        return `确认更新 ${importPlan.updated} 题（保留进度）`;
+                      }
+                      if (bits.length === 1 && importPlan.added > 0) {
+                        return `确认导入 ${importPlan.added} 题`;
+                      }
+                      return `确认导入（${bits.join(' / ')}）`;
+                    })()}
               </button>
             </div>
           </div>
@@ -661,6 +704,142 @@ export const ImportModal: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Same-Subject Extra Old Questions Prune Banner */}
+            {duplicateStrategy !== 'append' && importPlan.missingInSameSubject.length > 0 && (
+              <div
+                className="space-y-2.5 rounded-lg border p-3 text-xs"
+                style={{
+                  borderColor: pruneMissing ? 'var(--hard)' : 'var(--border)',
+                  background: pruneMissing ? 'var(--hard-soft)' : 'var(--bg-elevated)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <label className="flex flex-1 cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={pruneMissing}
+                      onChange={(e) => {
+                        setPruneMissing(e.target.checked);
+                        if (e.target.checked) setPruneExcludedIds(new Set());
+                      }}
+                      className="mt-0.5 accent-[var(--hard)]"
+                    />
+                    <div>
+                      <div className="font-semibold" style={{ color: pruneMissing ? 'var(--hard)' : 'var(--text-primary)' }}>
+                        导入时删除同科目「{importPlan.affectedSubjects.join('、')}」中不在此新题库的多余旧题（
+                        {importPlan.missingInSameSubject.length} 题）
+                      </div>
+                      <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                        仅针对本次导入涉及的同科目清理多余旧题，其他学科题库不受影响；匹配到的题目保留全部错题本/收藏/进度。
+                      </div>
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPrunePreviewOpen((v) => !v)}
+                    className="db-btn-ghost shrink-0 px-2.5 py-1 text-[11px]"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: pruneMissing ? 'var(--hard)' : 'var(--border)',
+                      color: pruneMissing ? 'var(--hard)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {prunePreviewOpen ? '收起' : '查看 / 勾选待删旧题'} ({activePruneIds.length}/
+                    {importPlan.missingInSameSubject.length})
+                  </button>
+                </div>
+
+                {prunePreviewOpen && (
+                  <div
+                    className="space-y-2 rounded-md border p-2.5"
+                    style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}
+                  >
+                    <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      <span>
+                        已勾选待删 <strong style={{ color: 'var(--hard)' }}>{activePruneIds.length}</strong> /{' '}
+                        {importPlan.missingInSameSubject.length} 题（取消勾选可保留该旧题）
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPruneMissing(true);
+                            setPruneExcludedIds(new Set());
+                          }}
+                          className="underline"
+                          style={{ color: 'var(--hard)' }}
+                        >
+                          全选
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPruneExcludedIds(new Set(importPlan.missingInSameSubject.map((q) => q.id)));
+                            setPruneMissing(false);
+                          }}
+                          className="underline"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          全不选
+                        </button>
+                      </div>
+                    </div>
+                    <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                      {importPlan.missingInSameSubject.map((q) => {
+                        const checked = pruneMissing && !pruneExcludedIds.has(q.id);
+                        return (
+                          <label
+                            key={q.id}
+                            className="flex cursor-pointer items-start gap-2 rounded border px-2.5 py-1.5 text-[11px] hover:bg-[var(--bg-hover)]"
+                            style={{
+                              borderColor: checked ? 'var(--hard)' : 'var(--border-subtle)',
+                              background: checked ? 'var(--hard-soft)' : 'transparent',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                if (!pruneMissing) {
+                                  const nextEx = new Set(
+                                    importPlan.missingInSameSubject
+                                      .filter((item) => item.id !== q.id)
+                                      .map((item) => item.id),
+                                  );
+                                  setPruneExcludedIds(nextEx);
+                                  setPruneMissing(true);
+                                  return;
+                                }
+                                setPruneExcludedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(q.id)) next.delete(q.id);
+                                  else next.add(q.id);
+                                  if (next.size >= importPlan.missingInSameSubject.length) {
+                                    setPruneMissing(false);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="mt-0.5 accent-[var(--hard)]"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                {q.subject}
+                                {q.chapter ? ` · ${q.chapter}` : ''}
+                              </div>
+                              <div className="truncate" style={{ color: 'var(--text-primary)' }}>
+                                {q.stem}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Tabs & Stats Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>

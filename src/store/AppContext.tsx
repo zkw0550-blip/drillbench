@@ -162,7 +162,8 @@ export interface BankContextValue {
   addQuestions: (
     newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
     mode?: boolean | ImportDuplicateStrategy,
-  ) => Promise<{ added: number; updated: number; skipped: number }>;
+    options?: { pruneMissingInSameSubject?: boolean; deleteQuestionIds?: string[] },
+  ) => Promise<{ added: number; updated: number; skipped: number; deleted: number }>;
   updateQuestion: (q: Question) => Promise<void>;
   deleteQuestions: (ids: string[]) => Promise<void>;
   batchUpdateQuestions: (
@@ -563,26 +564,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       newQs: Array<Omit<Question, 'id' | 'createdAt' | 'updatedAt'>>,
       mode: boolean | ImportDuplicateStrategy = 'skip',
-    ): Promise<{ added: number; updated: number; skipped: number }> => {
+      options?: { pruneMissingInSameSubject?: boolean; deleteQuestionIds?: string[] },
+    ): Promise<{ added: number; updated: number; skipped: number; deleted: number }> => {
       const strategy: ImportDuplicateStrategy =
         typeof mode === 'boolean' ? (mode ? 'skip' : 'append') : mode;
-      const { toInsert, toUpdate, added, updated, skipped } = planQuestionImport(
-        questionsRef.current,
-        newQs,
-        strategy,
-      );
+      const plan = planQuestionImport(questionsRef.current, newQs, strategy, {
+        pruneMissingInSameSubject: Boolean(options?.pruneMissingInSameSubject),
+      });
+      const { toInsert, toUpdate, added, updated, skipped } = plan;
+
+      let deleteIds: string[] = [];
+      if (options?.deleteQuestionIds) {
+        const allowed = new Set(plan.missingInSameSubject.map((q) => q.id));
+        deleteIds = Array.from(new Set(options.deleteQuestionIds.filter((id) => allowed.has(id))));
+      } else {
+        deleteIds = plan.toDeleteIds;
+      }
 
       const toPersist = [...toUpdate, ...toInsert];
       if (toPersist.length > 0) {
         await putQuestions(toPersist);
-        const updatedMap = new Map(toUpdate.map((q) => [q.id, q]));
-        setQuestions((prev) => {
-          const next =
-            toUpdate.length > 0 ? prev.map((item) => updatedMap.get(item.id) ?? item) : prev;
-          return toInsert.length > 0 ? [...next, ...toInsert] : next;
-        });
       }
-      return { added, updated, skipped };
+      if (deleteIds.length > 0) {
+        await dbDeleteQuestions(deleteIds);
+      }
+
+      if (toPersist.length > 0 || deleteIds.length > 0) {
+        const updatedMap = new Map(toUpdate.map((q) => [q.id, q]));
+        const deleteSet = new Set(deleteIds);
+        const computeNext = (prev: Question[]) => {
+          const kept = deleteSet.size > 0 ? prev.filter((item) => !deleteSet.has(item.id)) : prev;
+          const mapped =
+            toUpdate.length > 0 ? kept.map((item) => updatedMap.get(item.id) ?? item) : kept;
+          return toInsert.length > 0 ? [...mapped, ...toInsert] : mapped;
+        };
+        questionsRef.current = computeNext(questionsRef.current);
+        setQuestions(computeNext);
+
+        if (deleteIds.length > 0) {
+          setProgressMap((prev) => {
+            const next = { ...prev };
+            for (const id of deleteIds) delete next[id];
+            return next;
+          });
+        }
+      }
+      return { added, updated, skipped, deleted: deleteIds.length };
     },
     [],
   );

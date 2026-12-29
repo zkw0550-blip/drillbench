@@ -135,4 +135,66 @@ test.describe('DrillBench E2E smoke tests', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('prunes extra old questions in the same subject when importing a trimmed bank', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#/bank');
+    await expect(page.getByText('题库管理')).toBeVisible({ timeout: 10_000 });
+
+    // Read one existing question's stem & subject via the first row export? Simpler: export JSON via UI or read sample via page
+    const beforeTotalText = await page.getByText(/共 \d+ 题 · 当前筛选匹配/).innerText();
+    const beforeTotal = Number(beforeTotalText.match(/共 (\d+) 题/)?.[1] ?? '0');
+    expect(beforeTotal).toBeGreaterThan(2);
+
+    // Open import modal and upload a JSON containing 1 existing question from "计算机与算法"
+    await page.getByRole('main').getByRole('button', { name: '导入 PDF / 题库' }).click();
+    const payload = JSON.stringify([
+      {
+        type: 'single',
+        subject: '计算机与算法',
+        chapter: '时间复杂度与排序',
+        difficulty: 'easy',
+        tags: ['二分查找'],
+        stem: '阅读下面 Python 二分查找代码，在有序数组长度为 $n$ 时，其最坏时间复杂度和额外空间复杂度分别是：\n```python\ndef binary_search(nums: list[int], target: int) -> int:\n    left, right = 0, len(nums) - 1\n    while left <= right:\n        mid = left + (right - left) // 2\n        if nums[mid] == target:\n            return mid\n        elif nums[mid] < target:\n            left = mid + 1\n        else:\n            right = mid - 1\n    return -1\n```',
+        options: [
+          { key: 'A', text: '$O(n)$，$O(1)$' },
+          { key: 'B', text: '$O(\\log n)$，$O(1)$' },
+          { key: 'C', text: '$O(\\log n)$，$O(\\log n)$' },
+          { key: 'D', text: '$O(n \\log n)$，$O(1)$' },
+        ],
+        answer: ['B'],
+        explanation: '二分查找每轮将搜索区间折半。',
+      },
+    ]);
+
+    const fileInput = page.locator('input[type="file"][accept*=".json"]');
+    await fileInput.setInputFiles({
+      name: 'algo_trimmed.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(payload, 'utf8'),
+    });
+
+    // Wait for the same-subject prune banner
+    const pruneBannerLabel = page.getByText(/导入时删除同科目「计算机与算法」中不在此新题库的多余旧题/);
+    await expect(pruneBannerLabel).toBeVisible({ timeout: 10_000 });
+    const bannerText = await pruneBannerLabel.innerText();
+    const pruneCount = Number(bannerText.match(/（(\d+) 题）/)?.[1] ?? '0');
+    expect(pruneCount).toBeGreaterThan(0);
+
+    // Expand preview list, check prune checkbox, and confirm import
+    await page.getByRole('button', { name: /查看 \/ 勾选待删旧题/ }).click();
+    await page.getByLabel(/导入时删除同科目「计算机与算法」/).check();
+    await expect(page.getByRole('button', { name: new RegExp(`删减 ${pruneCount}`) })).toBeVisible();
+    await page.getByRole('button', { name: new RegExp(`确认导入.*删减 ${pruneCount}`) }).click();
+
+    await expect(page.getByText(/导入完成：.*删减同科目多余旧题/)).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByText(`共 ${beforeTotal - pruneCount} 题 · 当前筛选匹配`),
+    ).toBeVisible({ timeout: 10_000 });
+
+    expect(errors).toEqual([]);
+  });
 });

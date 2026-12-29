@@ -5,12 +5,23 @@ export type ImportDuplicateStrategy = 'update' | 'skip' | 'append';
 
 export type IncomingQuestion = Omit<Question, 'id' | 'createdAt' | 'updatedAt'>;
 
+export interface PlanImportOptions {
+  now?: number;
+  pruneMissingInSameSubject?: boolean;
+  pruneTargetSubjects?: string[];
+}
+
 export interface MergeImportResult {
   toInsert: Question[];
   toUpdate: Question[];
+  missingInSameSubject: Question[];
+  toDelete: Question[];
+  toDeleteIds: string[];
+  affectedSubjects: string[];
   added: number;
   updated: number;
   skipped: number;
+  deleted: number;
 }
 
 function normalizeOptionText(text: string): string {
@@ -58,8 +69,17 @@ export function planQuestionImport(
   existing: Question[],
   incoming: IncomingQuestion[],
   strategy: ImportDuplicateStrategy,
-  now = Date.now(),
+  nowOrOptions: number | PlanImportOptions = Date.now(),
 ): MergeImportResult {
+  const opts: PlanImportOptions =
+    typeof nowOrOptions === 'number' ? { now: nowOrOptions } : nowOrOptions;
+  const now = opts.now ?? Date.now();
+  const pruneMissingInSameSubject = Boolean(opts.pruneMissingInSameSubject);
+
+  const affectedSubjects = opts.pruneTargetSubjects
+    ? Array.from(new Set(opts.pruneTargetSubjects.map((s) => s.trim()).filter(Boolean)))
+    : Array.from(new Set(incoming.map((q) => q.subject.trim()).filter(Boolean)));
+
   const toInsert: Question[] = [];
   const toUpdate: Question[] = [];
   let skipped = 0;
@@ -73,7 +93,18 @@ export function planQuestionImport(
         updatedAt: now + idx,
       });
     });
-    return { toInsert, toUpdate, added: toInsert.length, updated: 0, skipped: 0 };
+    return {
+      toInsert,
+      toUpdate,
+      missingInSameSubject: [],
+      toDelete: [],
+      toDeleteIds: [],
+      affectedSubjects,
+      added: toInsert.length,
+      updated: 0,
+      skipped: 0,
+      deleted: 0,
+    };
   }
 
   const byFullKey = new Map<string, Question[]>();
@@ -97,10 +128,15 @@ export function planQuestionImport(
   const batchFullKeys = new Set<string>();
 
   const findMatch = (raw: IncomingQuestion): Question | null => {
+    const rawSubj = raw.subject.trim();
     const fk = buildFullKey(raw.type, raw.stem, raw.options);
     if (fk) {
       const exactList = byFullKey.get(fk);
       if (exactList) {
+        const sameSubjHit = exactList.find(
+          (q) => !matchedExistingIds.has(q.id) && q.subject.trim() === rawSubj,
+        );
+        if (sameSubjHit) return sameSubjHit;
         const hit = exactList.find((q) => !matchedExistingIds.has(q.id));
         if (hit) return hit;
       }
@@ -112,16 +148,22 @@ export function planQuestionImport(
     if (candidates.length === 0) return null;
 
     if (raw.type === 'boolean') {
-      return candidates[0];
+      return candidates.find((q) => q.subject.trim() === rawSubj) ?? candidates[0];
     }
 
     let best: Question | null = null;
     let bestOverlap = 0;
+    let bestSameSubj = false;
     for (const cand of candidates) {
       const ov = computeOptionOverlap(cand.options, raw.options);
-      if (ov > bestOverlap) {
+      const sameSubj = cand.subject.trim() === rawSubj;
+      if (
+        ov > bestOverlap ||
+        (ov === bestOverlap && ov > 0 && sameSubj && !bestSameSubj)
+      ) {
         bestOverlap = ov;
         best = cand;
+        bestSameSubj = sameSubj;
       }
     }
 
@@ -173,11 +215,24 @@ export function planQuestionImport(
     });
   });
 
+  const subjectSet = new Set(affectedSubjects);
+  const missingInSameSubject =
+    incoming.length > 0 && subjectSet.size > 0
+      ? existing.filter((q) => subjectSet.has(q.subject.trim()) && !matchedExistingIds.has(q.id))
+      : [];
+  const toDelete = pruneMissingInSameSubject ? missingInSameSubject : [];
+  const toDeleteIds = toDelete.map((q) => q.id);
+
   return {
     toInsert,
     toUpdate,
+    missingInSameSubject,
+    toDelete,
+    toDeleteIds,
+    affectedSubjects,
     added: toInsert.length,
     updated: toUpdate.length,
     skipped,
+    deleted: toDeleteIds.length,
   };
 }

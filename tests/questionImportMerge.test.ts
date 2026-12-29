@@ -168,4 +168,72 @@ describe('planQuestionImport', () => {
     expect(plan.updated).toBe(0);
     expect(plan.skipped).toBe(1);
   });
+
+  it('detects extra old questions in same subject and prunes only when enabled', () => {
+    const existing = [
+      makeExisting({ id: 'keep_1', subject: '医学心理学', stem: '保留题目一（ ）' }),
+      makeExisting({ id: 'extra_1', subject: '医学心理学', stem: '旧版多余题目二（ ）' }),
+      makeExisting({ id: 'other_subj', subject: '外科学', stem: '其他学科保留题目（ ）' }),
+    ];
+    const incoming = [
+      makeIncoming({ subject: '医学心理学', stem: '保留题目一（ ）', answer: ['C'] }),
+      makeIncoming({ subject: '医学心理学', stem: '新版新增题目三（ ）', answer: ['A'] }),
+    ];
+
+    const preview = planQuestionImport(existing, incoming, 'update', { now: 5000 });
+    expect(preview.affectedSubjects).toEqual(['医学心理学']);
+    expect(preview.missingInSameSubject.map((q) => q.id)).toEqual(['extra_1']);
+    expect(preview.toDeleteIds).toEqual([]);
+    expect(preview.deleted).toBe(0);
+
+    const pruned = planQuestionImport(existing, incoming, 'update', {
+      now: 5000,
+      pruneMissingInSameSubject: true,
+    });
+    expect(pruned.updated).toBe(1);
+    expect(pruned.toUpdate[0].id).toBe('keep_1');
+    expect(pruned.added).toBe(1);
+    expect(pruned.toDeleteIds).toEqual(['extra_1']);
+    expect(pruned.deleted).toBe(1);
+  });
+
+  it('prefers matching same-subject question when identical stem exists across subjects', () => {
+    const existing = [
+      makeExisting({ id: 'other_1', subject: '外科学', stem: '重名题干（ ）' }),
+      makeExisting({ id: 'same_1', subject: '医学心理学', stem: '重名题干（ ）' }),
+    ];
+    const incoming = [makeIncoming({ subject: '医学心理学', stem: '重名题干（ ）' })];
+
+    const plan = planQuestionImport(existing, incoming, 'update', {
+      now: 5000,
+      pruneMissingInSameSubject: true,
+    });
+    expect(plan.toUpdate[0].id).toBe('same_1');
+    expect(plan.missingInSameSubject).toEqual([]);
+    expect(plan.toDeleteIds).toEqual([]);
+  });
+
+  it('allows skip mode with pruning and disables pruning in append mode', () => {
+    const existing = [
+      makeExisting({ id: 'keep_1', subject: '医学心理学', stem: '相同题干（ ）' }),
+      makeExisting({ id: 'extra_1', subject: '医学心理学', stem: '多余旧题（ ）' }),
+    ];
+    const incoming = [makeIncoming({ subject: '医学心理学', stem: '相同题干（ ）' })];
+
+    const skipPlan = planQuestionImport(existing, incoming, 'skip', {
+      now: 5000,
+      pruneMissingInSameSubject: true,
+    });
+    expect(skipPlan.added).toBe(0);
+    expect(skipPlan.updated).toBe(0);
+    expect(skipPlan.skipped).toBe(1);
+    expect(skipPlan.toDeleteIds).toEqual(['extra_1']);
+
+    const appendPlan = planQuestionImport(existing, incoming, 'append', {
+      now: 5000,
+      pruneMissingInSameSubject: true,
+    });
+    expect(appendPlan.missingInSameSubject).toEqual([]);
+    expect(appendPlan.toDeleteIds).toEqual([]);
+  });
 });
