@@ -35,9 +35,34 @@ test.describe('DrillBench E2E smoke tests', () => {
     await page.goto('/#/practice');
     await expect(page.getByText('顺序 / 专项 / 随机刷题')).toBeVisible({ timeout: 10_000 });
 
+    // Verify note button removed, unit multi-select works, and option focus does not carry over
+    await expect(page.getByText('单元 / 章节范围（可多选不同单元）')).toBeVisible({ timeout: 10_000 });
+    const fullCountText = await page.locator('strong.font-mono-code.text-base').first().innerText();
+    await page.getByText('单元 / 章节范围（可多选不同单元）').locator('..').locator('..').locator('button').nth(2).click();
+    const filteredCountText = await page.locator('strong.font-mono-code.text-base').first().innerText();
+    expect(Number(filteredCountText)).toBeLessThan(Number(fullCountText));
+    await page.getByRole('button', { name: '清空', exact: true }).click();
+
     // Start a practice session
     await page.getByRole('button', { name: /开始刷题/ }).first().click();
     await expect(page.getByRole('button', { name: '调节字号与行距' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTitle('个人笔记 (N)')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '从题库删去本题' })).toBeVisible();
+
+    // Selecting option A and going to next question should leave no focus on any option button
+    await page.getByRole('button', { name: /^A\s/ }).first().click();
+    await page.getByRole('button', { name: '下一题' }).click();
+    const activeInOption = await page.evaluate(() => {
+      const el = document.activeElement;
+      return Boolean(el && el.closest('.touch-target-opt') && el.tagName === 'BUTTON' && el.querySelector('.q-opt-text'));
+    });
+    expect(activeInOption).toBe(false);
+
+    // Quick delete modal opens and cancels cleanly
+    await page.getByRole('button', { name: '从题库删去本题' }).click();
+    await expect(page.getByText('确认从题库删去本题')).toBeVisible();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByText('确认从题库删去本题')).toBeHidden();
 
     // Test Reader Typography (Aa popover -> 大号)
     await page.getByRole('button', { name: '调节字号与行距' }).click();
@@ -87,6 +112,26 @@ test.describe('DrillBench E2E smoke tests', () => {
     await page.getByRole('button', { name: '2', exact: true }).last().click();
     await expect(closeBtn).toBeHidden();
     await expect(drawerTrigger).toContainText('2/');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('opens bank prune panel and supports unit pruning confirmation modal', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#/bank');
+    await expect(page.getByRole('button', { name: /题库删减/ })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: /题库删减/ }).click();
+    await expect(page.getByText('题库删减管理')).toBeVisible();
+
+    const firstUnitCheckbox = page.locator('label input[type="checkbox"]').first();
+    await firstUnitCheckbox.check();
+    await page.getByRole('button', { name: /删减已选单元/ }).click();
+    await expect(page.getByText('确认删减已选单元')).toBeVisible();
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByText('确认删减已选单元')).toBeHidden();
 
     expect(errors).toEqual([]);
   });

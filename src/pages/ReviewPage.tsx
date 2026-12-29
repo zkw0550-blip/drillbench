@@ -29,8 +29,8 @@ export const ReviewPage: React.FC = () => {
     setMistakeReason,
     confusionPairs,
     addConfusionPair,
-    updateNote,
     updateSketch,
+    deleteQuestions,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
@@ -356,9 +356,31 @@ export const ReviewPage: React.FC = () => {
             setWrongBookStatus(currentQuestion.id, !cur);
           }}
           onEditQuestion={() => openEditQuestionEditor(currentQuestion)}
-          onSaveNote={(note) => {
-            updateNote(currentQuestion.id, note);
-            notify('笔记已保存', 'success');
+          onDeleteQuestion={async () => {
+            const delId = currentQuestion.id;
+            await deleteQuestions([delId]);
+            const nextQueue = queueIds.filter((id) => id !== delId);
+            queueIdsRef.current = nextQueue;
+            setQueueIds(nextQueue);
+            setSelected([]);
+            setSubmitted(false);
+            setRevealed(false);
+            if (nextQueue.length === 0) {
+              void clearActiveReviewSessionAsync();
+            } else {
+              void saveActiveReviewSessionAsync({
+                version: 1,
+                sessionId: sessionIdRef.current,
+                title: '间隔重复复习',
+                queueIds: nextQueue,
+                initialTotal: Math.max(1, initialTotalRef.current - 1),
+                startedAt: startedAtRef.current,
+                updatedAt: Date.now(),
+                reviewedCount: reviewedTodayInSession,
+                items: gradedItemsRef.current,
+              });
+            }
+            notify('已从题库删除该题', 'info');
           }}
           onAskGemini={() =>
             askGemini({

@@ -41,7 +41,6 @@ export const WrongBookPage: React.FC = () => {
     addConfusionPair,
     deleteConfusionPair,
     enrollInSRS,
-    updateNote,
     launchSession,
     askGemini,
     notify,
@@ -697,23 +696,6 @@ export const WrongBookPage: React.FC = () => {
                         </div>
                       );
                     })()}
-                    <div>
-                      <div className="mb-1 text-[11px] font-semibold" style={{ color: 'var(--info)' }}>
-                        错题复盘笔记（失焦自动保存）
-                      </div>
-                      <textarea
-                        defaultValue={p.note}
-                        onBlur={(e) => {
-                          if (e.target.value !== p.note) {
-                            updateNote(q.id, e.target.value);
-                            notify('复盘笔记已保存', 'success');
-                          }
-                        }}
-                        rows={2}
-                        placeholder="写下当时为什么选错、关键考点是什么..."
-                        className="db-input w-full p-2 text-xs"
-                      />
-                    </div>
                   </div>
                 )}
               </div>

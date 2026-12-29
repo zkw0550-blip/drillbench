@@ -106,7 +106,13 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
   const anchorPixelsRef = useRef<Array<{ sector: ArchiveSectorNode; x: number; y: number }>>([]);
   const redrawRef = useRef<((reveal?: number) => void) | null>(null);
 
-  const visibleSectors = useMemo(() => sectors.slice(0, 6), [sectors]);
+  const visibleSectors = useMemo(() => {
+    if (sectors.length <= 6) return sectors;
+    const fullIdx = selectedId ? sectors.findIndex((s) => s.id === selectedId) : 0;
+    const pageStart = fullIdx >= 0 ? Math.floor(fullIdx / 6) * 6 : 0;
+    const start = Math.min(pageStart, Math.max(0, sectors.length - 6));
+    return sectors.slice(start, start + 6);
+  }, [sectors, selectedId]);
   const selectedIdx = useMemo(
     () => (selectedId ? visibleSectors.findIndex((s) => s.id === selectedId) : -1),
     [visibleSectors, selectedId],

@@ -10,7 +10,6 @@ export const FavoritesPage: React.FC = () => {
     progressMap,
     subjects,
     toggleBookmark,
-    updateNote,
     launchSession,
     askGemini,
     notify,
@@ -90,7 +89,6 @@ export const FavoritesPage: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {items.map((q) => {
-            const p = progressMap[q.id];
             return (
               <div key={q.id} className="db-card space-y-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -151,19 +149,6 @@ export const FavoritesPage: React.FC = () => {
                     <RichContent content={q.explanation} />
                   </div>
                 )}
-
-                <textarea
-                  defaultValue={p?.note ?? ''}
-                  onBlur={(e) => {
-                    if (e.target.value !== (p?.note ?? '')) {
-                      updateNote(q.id, e.target.value);
-                      notify('笔记已保存', 'success');
-                    }
-                  }}
-                  rows={2}
-                  placeholder="添加个人重点笔记（失焦自动保存）..."
-                  className="db-input w-full p-2 text-xs"
-                />
               </div>
             );
           })}

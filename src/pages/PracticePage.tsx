@@ -4,6 +4,7 @@ import type { CyberIntensity, Difficulty, QuestionType, SRSRating } from '../typ
 import { useApp } from '../store/AppContext';
 import { emitCyberFx, getCyberHeatTier, playCyberSfx } from '../lib/cyberFx';
 import { computeChapterMastery, getWeakChapterQuestionIds } from '../lib/scoring';
+import { getChaptersForScope } from '../lib/rhineArchive';
 import {
   type ActivePracticeSession,
   type AttemptSnapshot,
@@ -34,8 +35,8 @@ export const PracticePage: React.FC = () => {
     setMistakeReason,
     confusionPairs,
     addConfusionPair,
-    updateNote,
     updateSketch,
+    deleteQuestions,
     openEditQuestionEditor,
     saveSessionRecord,
     setActiveView,
@@ -47,6 +48,7 @@ export const PracticePage: React.FC = () => {
 
   // Config filters
   const [subject, setSubject] = useState('all');
+  const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
   const [tag, setTag] = useState('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
@@ -62,7 +64,6 @@ export const PracticePage: React.FC = () => {
   const [index, setIndex] = useState(0);
   const [snapshots, setSnapshots] = useState<Record<string, AttemptSnapshot>>({});
   const [pausedDraft, setPausedDraft] = useState<ActivePracticeSession | null>(null);
-  const [noteExpanded, setNoteExpanded] = useState(false);
   const [sessionCombo, setSessionCombo] = useState(0);
   const [bestCombo, setBestCombo] = useState(0);
   const sessionComboRef = useRef<number>(0);
@@ -120,10 +121,17 @@ export const PracticePage: React.FC = () => {
     if (geminiContext) clearAutoNextTimer();
   }, [geminiContext, clearAutoNextTimer]);
 
+  const availableChapters = useMemo(
+    () => (active ? [] : getChaptersForScope(questions, progressMap, subject)),
+    [active, questions, progressMap, subject],
+  );
+
   const candidateQuestions = useMemo(() => {
     if (active) return [];
+    const chapterSet = selectedChapters.length > 0 ? new Set(selectedChapters) : null;
     return questions.filter((q) => {
       if (subject !== 'all' && q.subject !== subject) return false;
+      if (chapterSet && !chapterSet.has(q.chapter.trim() || '未分章节')) return false;
       if (tag !== 'all' && !q.tags.includes(tag)) return false;
       if (typeFilter !== 'all' && q.type !== typeFilter) return false;
       if (diffFilter !== 'all' && q.difficulty !== diffFilter) return false;
@@ -133,7 +141,7 @@ export const PracticePage: React.FC = () => {
       if (statusFilter === 'bookmarked' && !prog?.bookmarked) return false;
       return true;
     });
-  }, [active, questions, progressMap, subject, tag, typeFilter, diffFilter, statusFilter]);
+  }, [active, questions, progressMap, subject, selectedChapters, tag, typeFilter, diffFilter, statusFilter]);
 
   // Restore active practice session (or paused draft) when re-entering PracticePage
   useEffect(() => {
@@ -197,7 +205,6 @@ export const PracticePage: React.FC = () => {
       setSnapshots(hydrated.snapshots);
       setSessionTitle(title);
       setSessionMode(mode);
-      setNoteExpanded(false);
       setSessionCombo(0);
       setBestCombo(0);
       sessionComboRef.current = 0;
@@ -286,6 +293,11 @@ export const PracticePage: React.FC = () => {
     if (limit > 0) ordered = ordered.slice(0, limit);
     const titleParts = [
       subject !== 'all' ? subject : '全科',
+      selectedChapters.length === 1
+        ? selectedChapters[0]
+        : selectedChapters.length > 1
+          ? `${selectedChapters.length} 个单元`
+          : '',
       tag !== 'all' ? `#${tag}` : '',
       statusFilter === 'wrong' ? '错题' : statusFilter === 'bookmarked' ? '收藏' : '',
     ].filter(Boolean);
@@ -558,7 +570,6 @@ export const PracticePage: React.FC = () => {
     setSnapshots(pausedDraft.snapshots);
     setSessionTitle(pausedDraft.title);
     setSessionMode(pausedDraft.mode);
-    setNoteExpanded(false);
     setSessionCombo(0);
     setBestCombo(0);
     sessionComboRef.current = 0;
@@ -668,9 +679,6 @@ export const PracticePage: React.FC = () => {
         e.preventDefault();
         const inWrong = Boolean(progressMap[currentQuestion.id]?.inWrongBook);
         setWrongBookStatus(currentQuestion.id, !inWrong);
-      } else if (k === 'n') {
-        e.preventDefault();
-        setNoteExpanded((v) => !v);
       } else if (k === 'g' && !geminiContext) {
         e.preventDefault();
         askGemini({
@@ -825,7 +833,14 @@ export const PracticePage: React.FC = () => {
               <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
                 科目范围
               </label>
-              <select value={subject} onChange={(e) => setSubject(e.target.value)} className="db-input w-full px-3 py-2 text-xs">
+              <select
+                value={subject}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  setSelectedChapters([]);
+                }}
+                className="db-input w-full px-3 py-2 text-xs"
+              >
                 <option value="all">全部科目</option>
                 {subjects.map((s) => (
                   <option key={s} value={s}>{s}</option>
@@ -887,6 +902,69 @@ export const PracticePage: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {availableChapters.length > 0 && (
+            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                  单元 / 章节范围（可多选不同单元）
+                  {selectedChapters.length > 0 ? (
+                    <strong className="ml-1.5" style={{ color: 'var(--accent)' }}>
+                      已选 {selectedChapters.length} 个
+                    </strong>
+                  ) : (
+                    <span className="ml-1.5 opacity-75">默认全部 {availableChapters.length} 个单元</span>
+                  )}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChapters(availableChapters.map((c) => c.chapter))}
+                    className="text-[11px] underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    全选
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedChapters.length === 0}
+                    onClick={() => setSelectedChapters([])}
+                    className="text-[11px] underline disabled:opacity-40"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+              <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                {availableChapters.map((ch) => {
+                  const activeChip = selectedChapters.includes(ch.chapter);
+                  return (
+                    <button
+                      key={ch.chapter}
+                      type="button"
+                      onClick={() =>
+                        setSelectedChapters((prev) =>
+                          prev.includes(ch.chapter)
+                            ? prev.filter((x) => x !== ch.chapter)
+                            : [...prev, ch.chapter],
+                        )
+                      }
+                      className="rounded-md border px-2.5 py-1 text-[11px] transition-colors"
+                      style={{
+                        borderColor: activeChip ? 'var(--accent)' : 'var(--border)',
+                        background: activeChip ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                        color: activeChip ? 'var(--accent)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {ch.chapter}
+                      <span className="ml-1 font-mono-code opacity-75">({ch.count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -1332,8 +1410,6 @@ export const PracticePage: React.FC = () => {
             onSaveSketch={(strokes) => updateSketch(currentQuestion.id, strokes)}
             swipeEnabled={settings.swipeNavEnabled}
             cyberMode={isCyber}
-            noteExpanded={noteExpanded}
-            onToggleNote={() => setNoteExpanded((v) => !v)}
             onSelectOption={handleSelectOption}
             onSubmit={handleSubmit}
             onToggleReveal={() =>
@@ -1353,9 +1429,37 @@ export const PracticePage: React.FC = () => {
               notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
             }}
             onEditQuestion={() => openEditQuestionEditor(currentQuestion)}
-            onSaveNote={(note) => {
-              updateNote(currentQuestion.id, note);
-              notify('笔记已保存', 'success');
+            onDeleteQuestion={async () => {
+              const delId = currentQuestion.id;
+              clearAutoNextTimer();
+              cancelPendingPersist();
+              await deleteQuestions([delId]);
+              const nextQueue = queueIds.filter((id) => id !== delId);
+              const nextSnaps = { ...snapshotsRef.current };
+              delete nextSnaps[delId];
+              snapshotsRef.current = nextSnaps;
+              setSnapshots(nextSnaps);
+              setQueueIds(nextQueue);
+              if (nextQueue.length === 0) {
+                void clearActivePracticeSessionAsync();
+                setActive(false);
+              } else {
+                const nextIdx = Math.min(index, nextQueue.length - 1);
+                setIndex(nextIdx);
+                void saveActivePracticeSessionAsync({
+                  version: 1,
+                  sessionId: sessionIdRef.current,
+                  title: sessionTitle,
+                  mode: sessionMode,
+                  queueIds: nextQueue,
+                  index: nextIdx,
+                  snapshots: nextSnaps,
+                  startedAt: startedAtRef.current,
+                  updatedAt: Date.now(),
+                  paused: false,
+                });
+              }
+              notify('已从题库删除该题', 'info');
             }}
             onGradeSRS={(rating: SRSRating) => {
               gradeSRS(currentQuestion.id, rating, false);

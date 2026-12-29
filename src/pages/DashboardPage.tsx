@@ -92,6 +92,7 @@ export const DashboardPage: React.FC = () => {
   const {
     questions,
     progressMap,
+    subjects,
     dailyLogs,
     records,
     settings,
@@ -112,10 +113,25 @@ export const DashboardPage: React.FC = () => {
   } = useApp();
 
   const [act, setAct] = useState<DashboardAct>('archive');
+  const [dashboardSubject, setDashboardSubject] = useState('all');
   const [sectorFilter, setSectorFilter] = useState<'all' | 'incomplete'>('all');
   const [selectedSectorId, setSelectedSectorId] = useState<string | null>(null);
   const [hoveredBarDate, setHoveredBarDate] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+
+  useEffect(() => {
+    if (dashboardSubject !== 'all' && !subjects.includes(dashboardSubject)) {
+      setDashboardSubject('all');
+    }
+  }, [dashboardSubject, subjects]);
+
+  const scopedQuestions = useMemo(
+    () =>
+      dashboardSubject === 'all'
+        ? questions
+        : questions.filter((q) => q.subject === dashboardSubject),
+    [questions, dashboardSubject],
+  );
 
   // Act 02 Matrix state
   const [matrixMode, setMatrixMode] = useState<MatrixBreakdownMode>('chapter');
@@ -192,13 +208,13 @@ export const DashboardPage: React.FC = () => {
   }, [questions, progressMap, dailyLogs]);
 
   const allSectors = useMemo(
-    () => buildArchiveSectors(questions, progressMap, 'all', 24),
-    [questions, progressMap],
+    () => buildArchiveSectors(scopedQuestions, progressMap, 'all', 0),
+    [scopedQuestions, progressMap],
   );
 
   const sectors = useMemo(
-    () => buildArchiveSectors(questions, progressMap, sectorFilter, 6),
-    [questions, progressMap, sectorFilter],
+    () => buildArchiveSectors(scopedQuestions, progressMap, sectorFilter, 0),
+    [scopedQuestions, progressMap, sectorFilter],
   );
 
   const activeSector: ArchiveSectorNode | null = useMemo(() => {
@@ -216,8 +232,8 @@ export const DashboardPage: React.FC = () => {
   }, [activeSector, allSectors]);
 
   const matrix = useMemo(
-    () => buildMatrixBreakdown(questions, progressMap, matrixMode),
-    [questions, progressMap, matrixMode],
+    () => buildMatrixBreakdown(scopedQuestions, progressMap, matrixMode),
+    [scopedQuestions, progressMap, matrixMode],
   );
 
   const activeSlice: MatrixSlice | null = useMemo(() => {
@@ -601,13 +617,34 @@ export const DashboardPage: React.FC = () => {
                 </button>
               </div>
 
+              {subjects.length >= 2 && (
+                <div className="shrink-0 border-b px-2 py-1.5" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}>
+                  <select
+                    value={dashboardSubject}
+                    onChange={(e) => {
+                      setDashboardSubject(e.target.value);
+                      setSelectedSectorId(null);
+                    }}
+                    className="db-input w-full px-2 py-1 text-[11px]"
+                    aria-label="筛选首页科目题库"
+                  >
+                    <option value="all">全部科目（全部题库 · {questions.length} 题）</option>
+                    {subjects.map((s) => (
+                      <option key={s} value={s}>
+                        {s}（{questions.filter((q) => q.subject === s).length} 题）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div
                 className="flex shrink-0 items-center justify-between border-b px-3 py-1.5"
                 style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
               >
                 <span className="text-[11px] font-semibold">题库档案</span>
                 <span className="rhine-micro text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                  NODES // {String(sectors.length).padStart(2, '0')} ACTIVE
+                  NODES // {String(sectors.length).padStart(2, '0')} UNITS
                 </span>
               </div>
 

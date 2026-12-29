@@ -378,7 +378,7 @@ export const HistoryPage: React.FC = () => {
               方案 A：仅清空历史答卷列表
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              删除当前保存的 <strong>{records.length}</strong> 份答卷记录。保留全部题库、各题已刷痕迹、错题本、复习计划、收藏夹与个人笔记。
+              删除当前保存的 <strong>{records.length}</strong> 份答卷记录。保留全部题库、各题已刷痕迹、错题本、复习计划与收藏夹。
             </p>
             <div className="flex justify-end">
               <button
@@ -405,7 +405,7 @@ export const HistoryPage: React.FC = () => {
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
               删除全部答卷记录、各题作答状态/正确率、每日打卡统计与未完成暂存进度；
-              <strong>完整保留全部题库、收藏夹与个人笔记</strong>。
+              <strong>完整保留全部题库与收藏夹</strong>。
             </p>
             <label className="flex cursor-pointer items-center gap-2 pt-1" style={{ color: 'var(--text-primary)' }}>
               <input

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, FileText } from 'lucide-react';
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
+import { getChaptersForScope } from '../lib/rhineArchive';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
 import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
 import { QuestionCard } from '../components/practice/QuestionCard';
@@ -19,8 +20,8 @@ export const RecitePage: React.FC = () => {
     setWrongBookStatus,
     confusionPairs,
     addConfusionPair,
-    updateNote,
     updateSketch,
+    deleteQuestions,
     openEditQuestionEditor,
     askGemini,
     geminiContext,
@@ -28,6 +29,7 @@ export const RecitePage: React.FC = () => {
   } = useApp();
 
   const [subject, setSubject] = useState('all');
+  const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
   const [tag, setTag] = useState('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
@@ -56,14 +58,21 @@ export const RecitePage: React.FC = () => {
     setIndex(0);
   }, [launchIntent, clearLaunchIntent]);
 
+  const availableChapters = useMemo(
+    () => getChaptersForScope(questions, progressMap, subject),
+    [questions, progressMap, subject],
+  );
+
   const list = useMemo(() => {
     if (customIds) {
       return customIds
         .map((id) => questions.find((q) => q.id === id))
         .filter((q): q is NonNullable<typeof q> => Boolean(q));
     }
+    const chSet = selectedChapters.length > 0 ? new Set(selectedChapters) : null;
     return questions.filter((q) => {
       if (subject !== 'all' && q.subject !== subject) return false;
+      if (chSet && !chSet.has(q.chapter.trim() || '未分章节')) return false;
       if (tag !== 'all' && !q.tags.includes(tag)) return false;
       if (typeFilter !== 'all' && q.type !== typeFilter) return false;
       if (diffFilter !== 'all' && q.difficulty !== diffFilter) return false;
@@ -72,7 +81,7 @@ export const RecitePage: React.FC = () => {
       if (scope === 'bookmarked' && !prog?.bookmarked) return false;
       return true;
     });
-  }, [questions, progressMap, customIds, subject, tag, typeFilter, diffFilter, scope]);
+  }, [questions, progressMap, customIds, subject, selectedChapters, tag, typeFilter, diffFilter, scope]);
 
   const safeIdx = Math.min(index, Math.max(0, list.length - 1));
   const currentQ = list[safeIdx];
@@ -204,6 +213,7 @@ export const RecitePage: React.FC = () => {
           onChange={(e) => {
             setCustomIds(null);
             setSubject(e.target.value);
+            setSelectedChapters([]);
             setIndex(0);
           }}
           className="db-input px-2.5 py-1.5 text-xs"
@@ -257,6 +267,76 @@ export const RecitePage: React.FC = () => {
         </select>
       </div>
 
+      {!customIds && availableChapters.length > 0 && (
+        <div className="db-card space-y-2 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              单元 / 章节多选
+              {selectedChapters.length > 0 ? (
+                <strong className="ml-1.5" style={{ color: 'var(--accent)' }}>
+                  已选 {selectedChapters.length} 个
+                </strong>
+              ) : (
+                <span className="ml-1.5 opacity-75">默认全部 {availableChapters.length} 个</span>
+              )}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedChapters(availableChapters.map((c) => c.chapter));
+                  setIndex(0);
+                }}
+                className="text-[11px] underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                全选
+              </button>
+              <button
+                type="button"
+                disabled={selectedChapters.length === 0}
+                onClick={() => {
+                  setSelectedChapters([]);
+                  setIndex(0);
+                }}
+                className="text-[11px] underline disabled:opacity-40"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                清空
+              </button>
+            </div>
+          </div>
+          <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto pr-1">
+            {availableChapters.map((ch) => {
+              const activeChip = selectedChapters.includes(ch.chapter);
+              return (
+                <button
+                  key={ch.chapter}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChapters((prev) =>
+                      prev.includes(ch.chapter)
+                        ? prev.filter((x) => x !== ch.chapter)
+                        : [...prev, ch.chapter],
+                    );
+                    setIndex(0);
+                  }}
+                  className="rounded-md border px-2 py-1 text-[11px] transition-colors"
+                  style={{
+                    borderColor: activeChip ? 'var(--accent)' : 'var(--border)',
+                    background: activeChip ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                    color: activeChip ? 'var(--accent)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {ch.chapter}
+                  <span className="ml-1 font-mono-code opacity-75">({ch.count})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {currentQ ? (
         <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[1fr_250px] lg:pb-0">
           <QuestionCard
@@ -278,13 +358,18 @@ export const RecitePage: React.FC = () => {
               notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
             }}
             onEditQuestion={() => openEditQuestionEditor(currentQ)}
+            onDeleteQuestion={async () => {
+              const delId = currentQ.id;
+              await deleteQuestions([delId]);
+              if (customIds) {
+                setCustomIds((prev) => (prev ? prev.filter((id) => id !== delId) : null));
+              }
+              setIndex((i) => Math.max(0, Math.min(i, list.length - 2)));
+              notify('已从题库删除该题', 'info');
+            }}
             confusionPairs={confusionPairs}
             onSaveConfusionPair={addConfusionPair}
             onSaveSketch={(strokes) => updateSketch(currentQ.id, strokes)}
-            onSaveNote={(note) => {
-              updateNote(currentQ.id, note);
-              notify('笔记已保存', 'success');
-            }}
             onAskGemini={() =>
               askGemini({
                 question: currentQ,

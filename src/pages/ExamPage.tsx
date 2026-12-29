@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import { useApp } from '../store/AppContext';
 import { evaluateAnswer } from '../lib/scoring';
+import { getChaptersForScope } from '../lib/rhineArchive';
 import { formatDuration, generateId, shuffleArray } from '../lib/utils';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
 import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
@@ -52,7 +53,6 @@ export const ExamPage: React.FC = () => {
     enrollInSRS,
     toggleBookmark,
     setWrongBookStatus,
-    updateNote,
     saveSessionRecord,
     askGemini,
     notify,
@@ -62,8 +62,10 @@ export const ExamPage: React.FC = () => {
 
   // Config state
   const [title, setTitle] = useState('全真模拟测试');
-  const [scope, setScope] = useState<'all' | 'subject' | 'tag' | 'wrong' | 'custom'>('all');
+  const [scope, setScope] = useState<'all' | 'subject' | 'chapter' | 'tag' | 'wrong' | 'custom'>('all');
   const [selectedSubject, setSelectedSubject] = useState('');
+  const [chapterSubject, setChapterSubject] = useState('all');
+  const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
   const [selectedTag, setSelectedTag] = useState('');
   const [customIds, setCustomIds] = useState<string[]>([]);
 
@@ -116,17 +118,30 @@ export const ExamPage: React.FC = () => {
     setPhase('config');
   }, [launchIntent, clearLaunchIntent, questions, progressMap]);
 
+  const availableChapters = useMemo(
+    () => (scope === 'chapter' ? getChaptersForScope(questions, progressMap, chapterSubject) : []),
+    [scope, questions, progressMap, chapterSubject],
+  );
+
   const pool = useMemo(() => {
     if (scope === 'custom') return questions.filter((q) => customIds.includes(q.id));
     if (scope === 'wrong') return questions.filter((q) => progressMap[q.id]?.inWrongBook);
     if (scope === 'subject' && selectedSubject) {
       return questions.filter((q) => q.subject === selectedSubject);
     }
+    if (scope === 'chapter') {
+      const chSet = selectedChapters.length > 0 ? new Set(selectedChapters) : null;
+      return questions.filter((q) => {
+        if (chapterSubject !== 'all' && q.subject !== chapterSubject) return false;
+        if (chSet && !chSet.has(q.chapter.trim() || '未分章节')) return false;
+        return true;
+      });
+    }
     if (scope === 'tag' && selectedTag) {
       return questions.filter((q) => q.tags.includes(selectedTag));
     }
     return questions;
-  }, [questions, progressMap, scope, customIds, selectedSubject, selectedTag]);
+  }, [questions, progressMap, scope, customIds, selectedSubject, chapterSubject, selectedChapters, selectedTag]);
 
   const available = useMemo(
     () => ({
@@ -349,6 +364,7 @@ export const ExamPage: React.FC = () => {
               >
                 <option value="all">全部题库（{questions.length} 题）</option>
                 <option value="subject">按科目抽取</option>
+                <option value="chapter">按单元/章节多选抽取</option>
                 <option value="tag">按标签抽取</option>
                 <option value="wrong">仅从错题本组卷</option>
                 {customIds.length > 0 && (
@@ -368,6 +384,74 @@ export const ExamPage: React.FC = () => {
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
+              </div>
+            )}
+            {scope === 'chapter' && (
+              <div className="space-y-2 rounded-lg border p-3 sm:col-span-2" style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <select
+                    value={chapterSubject}
+                    onChange={(e) => {
+                      setChapterSubject(e.target.value);
+                      setSelectedChapters([]);
+                    }}
+                    className="db-input px-2.5 py-1 text-xs"
+                  >
+                    <option value="all">全部科目</option>
+                    {subjects.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {selectedChapters.length > 0 ? `已选 ${selectedChapters.length} 个单元` : `默认全部 ${availableChapters.length} 个单元`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedChapters(availableChapters.map((c) => c.chapter))}
+                      className="text-[11px] underline"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      全选
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedChapters.length === 0}
+                      onClick={() => setSelectedChapters([])}
+                      className="text-[11px] underline disabled:opacity-40"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      清空
+                    </button>
+                  </div>
+                </div>
+                <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                  {availableChapters.map((ch) => {
+                    const activeChip = selectedChapters.includes(ch.chapter);
+                    return (
+                      <button
+                        key={ch.chapter}
+                        type="button"
+                        onClick={() =>
+                          setSelectedChapters((prev) =>
+                            prev.includes(ch.chapter)
+                              ? prev.filter((x) => x !== ch.chapter)
+                              : [...prev, ch.chapter],
+                          )
+                        }
+                        className="rounded-md border px-2.5 py-1 text-[11px] transition-colors"
+                        style={{
+                          borderColor: activeChip ? 'var(--accent)' : 'var(--border)',
+                          background: activeChip ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                          color: activeChip ? 'var(--accent)' : 'var(--text-secondary)',
+                        }}
+                      >
+                        {ch.chapter}
+                        <span className="ml-1 font-mono-code opacity-75">({ch.count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {scope === 'tag' && (
@@ -608,7 +692,6 @@ export const ExamPage: React.FC = () => {
               onSelectOption={handleSelectOption}
               onToggleBookmark={() => toggleBookmark(currentItem.question.id)}
               onToggleWrongBook={() => {}}
-              onSaveNote={(n) => updateNote(currentItem.question.id, n)}
               onPrev={() => setIndex((i) => Math.max(0, i - 1))}
               onNext={() => setIndex((i) => Math.min(paper.length - 1, i + 1))}
               extraFooter={

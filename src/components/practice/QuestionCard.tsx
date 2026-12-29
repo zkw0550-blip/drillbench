@@ -10,12 +10,12 @@ import {
   Eye,
   EyeOff,
   Flag,
-  NotebookPen,
   PenTool,
   Plus,
   RotateCcw,
   Sparkles,
   Star,
+  Trash2,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -41,6 +41,7 @@ import { extractTextbookRef, stripLeadingTextbookTag } from '../../lib/textbookR
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
+import { Modal } from '../common/Modal';
 import { RichContent } from '../common/RichContent';
 import { QuestionSketchPad } from './QuestionSketchPad';
 
@@ -54,8 +55,6 @@ export interface QuestionCardProps {
   submitted?: boolean;
   revealed?: boolean;
   flagged?: boolean;
-  noteExpanded?: boolean;
-  onToggleNote?: () => void;
   onSelectOption: (key: string) => void;
   onSubmit?: () => void;
   onToggleReveal?: () => void;
@@ -63,7 +62,7 @@ export interface QuestionCardProps {
   onToggleBookmark: () => void;
   onToggleWrongBook: () => void;
   onEditQuestion?: () => void;
-  onSaveNote: (note: string) => void;
+  onDeleteQuestion?: () => void | Promise<void>;
   onGradeSRS?: (rating: SRSRating) => void;
   onAskGemini?: () => void;
   onPrev?: () => void;
@@ -92,8 +91,6 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   submitted = false,
   revealed = false,
   flagged = false,
-  noteExpanded,
-  onToggleNote,
   onSelectOption,
   onSubmit,
   onToggleReveal,
@@ -101,7 +98,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onToggleBookmark,
   onToggleWrongBook,
   onEditQuestion,
-  onSaveNote,
+  onDeleteQuestion,
   onGradeSRS,
   onAskGemini,
   onPrev,
@@ -120,25 +117,23 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   extraFooter,
 }) => {
   const { settings: readerSettings, updateSettings } = useSettings();
-  const [localNoteOpen, setLocalNoteOpen] = useState(false);
-  const [noteDraft, setNoteDraft] = useState(progress?.note ?? '');
-  const [notePreview, setNotePreview] = useState(false);
   const [showContrastManual, setShowContrastManual] = useState(false);
   const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [sketchEditing, setSketchEditing] = useState(false);
   const [sketchVisible, setSketchVisible] = useState(true);
-
-  const isNoteOpen = noteExpanded !== undefined ? noteExpanded : localNoteOpen;
-  const toggleNote = onToggleNote ?? (() => setLocalNoteOpen((v) => !v));
-
-  useEffect(() => {
-    setNoteDraft(progress?.note ?? '');
-  }, [question.id, progress?.note]);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   useEffect(() => {
     setShowContrastManual(false);
     setSketchEditing(false);
     setFontMenuOpen(false);
+    setDeleteConfirmOpen(false);
+    if (
+      document.activeElement instanceof HTMLElement &&
+      !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
+    ) {
+      document.activeElement.blur();
+    }
   }, [question.id]);
 
   const showResult =
@@ -434,21 +429,6 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <AlertTriangle size={14} />
             </button>
           )}
-          {mode !== 'exam' && (
-            <button
-              type="button"
-              onClick={toggleNote}
-              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--bg-hover)]"
-              style={{
-                borderColor: isNoteOpen || progress?.note ? 'var(--info)' : 'var(--border)',
-                background: isNoteOpen ? 'var(--info-soft)' : 'transparent',
-                color: isNoteOpen || progress?.note ? 'var(--info)' : 'var(--text-secondary)',
-              }}
-              title="个人笔记 (N)"
-            >
-              <NotebookPen size={14} />
-            </button>
-          )}
           {onEditQuestion && (
             <button
               type="button"
@@ -458,6 +438,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               title="编辑题目"
             >
               <Edit3 size={14} />
+            </button>
+          )}
+          {mode !== 'exam' && onDeleteQuestion && (
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:bg-[var(--hard-soft)]"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+              title="从题库删去本题"
+              aria-label="从题库删去本题"
+            >
+              <Trash2 size={14} />
             </button>
           )}
         </div>
@@ -500,7 +492,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
         {/* Options */}
         {!(mode === 'recite' && onlyExplainMode) && (
-          <div className="space-y-2.5">
+          <div key={question.id} className="space-y-2.5">
             {question.options.map((opt, idx) => {
               const isSelected = selectedAnswer.includes(opt.key);
               const isCorrectOpt = question.answer.includes(opt.key);
@@ -537,13 +529,16 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
               return (
                 <button
-                  key={opt.key}
+                  key={`${question.id}-${opt.key}`}
                   type="button"
                   disabled={!clickable}
-                  onClick={() => clickable && onSelectOption(opt.key)}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (clickable) onSelectOption(opt.key);
+                  }}
                   className={cn(
-                    'touch-target-opt flex min-h-[54px] w-full items-start gap-3 rounded-[3px] border px-4 py-3.5 text-left transition-all lg:min-h-[46px] lg:px-3.5 lg:py-3',
-                    clickable && 'cursor-pointer hover:border-[var(--accent)]',
+                    'touch-target-opt flex min-h-[54px] w-full items-start gap-3 rounded-[3px] border px-4 py-3.5 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] lg:min-h-[46px] lg:px-3.5 lg:py-3',
+                    clickable && 'cursor-pointer opt-hoverable',
                     cyberMode && 'cyber-option',
                     cyberMode && showResult && isCorrectOpt && 'cyber-option-correct',
                     cyberMode && showResult && isSelected && !isCorrectOpt && 'cyber-option-wrong',
@@ -820,7 +815,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                <span>暂无解析，可点击右上角编辑按钮补充解析，或记录到个人笔记。</span>
+                <span>暂无解析，可点击右上角编辑按钮补充解析。</span>
                 {textbookRef && (
                   <span
                     className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 font-mono-code text-[11px] font-semibold"
@@ -1002,56 +997,6 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             )}
           </div>
         )}
-
-        {/* Personal Note Panel */}
-        {mode !== 'exam' && isNoteOpen && (
-          <div
-            className="space-y-2 rounded-lg border p-3.5"
-            style={{ borderColor: 'var(--info)', background: 'var(--bg-elevated)' }}
-          >
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold" style={{ color: 'var(--info)' }}>
-                个人笔记（支持 Markdown / LaTeX / 代码）
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNotePreview((v) => !v)}
-                  className="text-[11px] underline"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {notePreview ? '编辑' : '预览'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSaveNote(noteDraft)}
-                  className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                  style={{ background: 'var(--info)', color: cyberMode ? '#050811' : '#fff' }}
-                >
-                  保存笔记
-                </button>
-              </div>
-            </div>
-            {notePreview ? (
-              <div className="min-h-[60px] rounded border p-2.5 text-xs" style={{ borderColor: 'var(--border)', background: 'var(--bg-surface)' }}>
-                <RichContent content={noteDraft || '（笔记为空）'} />
-              </div>
-            ) : (
-              <textarea
-                value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                onBlur={() => {
-                  if (noteDraft !== (progress?.note ?? '')) {
-                    onSaveNote(noteDraft);
-                  }
-                }}
-                rows={3}
-                className="db-input w-full p-2 text-xs leading-relaxed"
-                placeholder="记录解题技巧、易错坑点或关联公式（失焦自动保存）..."
-              />
-            )}
-          </div>
-        )}
       </div>
 
       {/* Footer Nav */}
@@ -1096,6 +1041,48 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           下一题 <ChevronRight size={14} />
         </button>
       </div>
+
+      {onDeleteQuestion && (
+        <Modal
+          open={deleteConfirmOpen}
+          onClose={() => setDeleteConfirmOpen(false)}
+          title="确认从题库删去本题"
+          subtitle={`${question.subject}${question.chapter ? ` · ${question.chapter}` : ''}`}
+          maxWidthClass="max-w-md"
+          footer={
+            <div className="flex w-full justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="db-btn-ghost px-3 py-1.5 text-xs"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setDeleteConfirmOpen(false);
+                  await onDeleteQuestion();
+                }}
+                className="rounded-md px-3.5 py-1.5 text-xs font-semibold text-white"
+                style={{ background: 'var(--hard)' }}
+              >
+                确认删除
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-2 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            <p>删除后该题目将从本地题库中移除（不影响同题库其他题目）。</p>
+            <div
+              className="rounded border p-2.5"
+              style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+            >
+              {question.stem.length > 140 ? `${question.stem.slice(0, 140)}…` : question.stem}
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

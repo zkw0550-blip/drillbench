@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Difficulty, ParsedQuestionDraft, QuestionType } from '../../types';
 import { useBank, useUI } from '../../store/AppContext';
+import { getChaptersForScope } from '../../lib/rhineArchive';
 import { parseQuestionFile, parseQuestionsFromText } from '../../lib/parsers';
 import {
   planQuestionImport,
@@ -53,7 +54,7 @@ function recomputeWarnings(draft: ParsedQuestionDraft): string[] {
 
 export const ImportModal: React.FC = () => {
   const { importOpen, setImportOpen, notify } = useUI();
-  const { questions, addQuestions } = useBank();
+  const { questions, subjects, addQuestions } = useBank();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [dragging, setDragging] = useState(false);
@@ -75,9 +76,17 @@ export const ImportModal: React.FC = () => {
 
   // Batch defaults
   const [defaultSubject, setDefaultSubject] = useState('');
+  const [subjectExplicitlySet, setSubjectExplicitlySet] = useState(false);
   const [defaultChapter, setDefaultChapter] = useState('');
+  const [chapterExplicitlySet, setChapterExplicitlySet] = useState(false);
   const [defaultDifficulty, setDefaultDifficulty] = useState<Difficulty>('medium');
   const [defaultTagsText, setDefaultTagsText] = useState('');
+
+  const existingChaptersForTarget = useMemo(() => {
+    const target = defaultSubject.trim();
+    if (!target || !subjects.includes(target)) return [];
+    return getChaptersForScope(questions, {}, target).map((c) => c.chapter);
+  }, [questions, subjects, defaultSubject]);
 
   // Parser toggles
   const [extractInlineStemAnswer, setExtractInlineStemAnswer] = useState(true);
@@ -103,6 +112,8 @@ export const ImportModal: React.FC = () => {
     setActiveTab('preview');
     setProgress(null);
     setLoading(false);
+    setSubjectExplicitlySet(false);
+    setChapterExplicitlySet(false);
   };
 
   const handleClose = () => {
@@ -115,8 +126,10 @@ export const ImportModal: React.FC = () => {
     setProgress(null);
     try {
       const baseName = file.name.replace(/\.[^.]+$/, '');
-      const subjectToUse = defaultSubject.trim() || baseName;
-      if (!defaultSubject.trim()) setDefaultSubject(baseName);
+      const subjectToUse = subjectExplicitlySet && defaultSubject.trim()
+        ? defaultSubject.trim()
+        : (defaultSubject.trim() || baseName);
+      if (!defaultSubject.trim() && !subjectExplicitlySet) setDefaultSubject(baseName);
 
       const res = await parseQuestionFile(
         file,
@@ -244,13 +257,19 @@ export const ImportModal: React.FC = () => {
           options: d.options.filter((o) => o.text.trim().length > 0 || d.type === 'boolean'),
           answer: d.answer.slice().sort(),
           explanation: d.explanation.trim(),
-          subject: defaultSubject.trim() || d.subject || '未分类题库',
-          chapter: d.chapter.trim() || defaultChapter.trim(),
+          subject:
+            subjectExplicitlySet && defaultSubject.trim()
+              ? defaultSubject.trim()
+              : d.subject.trim() || defaultSubject.trim() || '未分类题库',
+          chapter:
+            chapterExplicitlySet && defaultChapter.trim()
+              ? d.chapter.trim() || defaultChapter.trim()
+              : d.chapter.trim() || defaultChapter.trim(),
           tags: d.tags,
           difficulty: d.difficulty,
           source: fileMeta?.name || 'manual-paste',
         })),
-    [drafts, defaultSubject, defaultChapter, fileMeta],
+    [drafts, defaultSubject, defaultChapter, subjectExplicitlySet, chapterExplicitlySet, fileMeta],
   );
 
   const importPlan = useMemo(
@@ -369,6 +388,65 @@ export const ImportModal: React.FC = () => {
         {/* Dropzone when no file loaded yet (compact header when loaded) */}
         {!fileMeta && drafts.length === 0 && activeTab !== 'raw' && (
           <>
+            {subjects.length > 0 && (
+              <div
+                className="space-y-2 rounded-lg border p-3 text-xs"
+                style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      归属题库 / 追加新单元到已有题库
+                    </label>
+                    <select
+                      value={subjectExplicitlySet && subjects.includes(defaultSubject) ? defaultSubject : ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) {
+                          setDefaultSubject('');
+                          setSubjectExplicitlySet(false);
+                        } else {
+                          setDefaultSubject(val);
+                          setSubjectExplicitlySet(true);
+                        }
+                      }}
+                      className="db-input w-full px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">自动识别（保留文件内科目 / 按文件名新建）</option>
+                      {subjects.map((s) => (
+                        <option key={s} value={s}>
+                          追加到已有题库：{s}（{questions.filter((q) => q.subject === s).length} 题）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      目标单元 / 章节（可选）
+                    </label>
+                    <input
+                      list="drillbench-import-chapters"
+                      value={defaultChapter}
+                      onChange={(e) => {
+                        setDefaultChapter(e.target.value);
+                        setChapterExplicitlySet(e.target.value.trim().length > 0);
+                      }}
+                      placeholder="留空则按文件内章节，或输入新单元名"
+                      className="db-input w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                {subjectExplicitlySet && subjects.includes(defaultSubject) && (
+                  <div
+                    className="rounded px-2.5 py-1 text-[11px]"
+                    style={{ background: 'var(--info-soft)', color: 'var(--info)' }}
+                  >
+                    将追加/合并到已有题库「{defaultSubject}」（原单元与刷题记录自动保留）
+                  </div>
+                )}
+              </div>
+            )}
+
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -519,23 +597,31 @@ export const ImportModal: React.FC = () => {
             >
               <div>
                 <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  默认科目
+                  默认科目（可选已有题库）
                 </label>
                 <input
+                  list="drillbench-import-subjects"
                   value={defaultSubject}
-                  onChange={(e) => setDefaultSubject(e.target.value)}
+                  onChange={(e) => {
+                    setDefaultSubject(e.target.value);
+                    setSubjectExplicitlySet(e.target.value.trim().length > 0);
+                  }}
                   placeholder="如：外科学 / 高数"
                   className="db-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
               <div>
                 <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  默认章节
+                  默认单元 / 章节
                 </label>
                 <input
+                  list="drillbench-import-chapters"
                   value={defaultChapter}
-                  onChange={(e) => setDefaultChapter(e.target.value)}
-                  placeholder="可选"
+                  onChange={(e) => {
+                    setDefaultChapter(e.target.value);
+                    setChapterExplicitlySet(e.target.value.trim().length > 0);
+                  }}
+                  placeholder="可选，输入或选已有单元"
                   className="db-input w-full px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -846,6 +932,16 @@ export const ImportModal: React.FC = () => {
             )}
           </>
         )}
+        <datalist id="drillbench-import-subjects">
+          {subjects.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        <datalist id="drillbench-import-chapters">
+          {existingChaptersForTarget.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
       </div>
     </Modal>
   );

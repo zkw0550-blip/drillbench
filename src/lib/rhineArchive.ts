@@ -77,11 +77,37 @@ function extractNaturalOrderKey(title: string): number {
   return Number.MAX_SAFE_INTEGER;
 }
 
-function compareSectorTitles(a: string, b: string): number {
+export function compareSectorTitles(a: string, b: string): number {
   const na = extractNaturalOrderKey(a);
   const nb = extractNaturalOrderKey(b);
   if (na !== nb) return na - nb;
   return a.localeCompare(b, 'zh-CN', { numeric: true });
+}
+
+export interface ChapterCountItem {
+  chapter: string;
+  count: number;
+  unattempted: number;
+}
+
+export function getChaptersForScope(
+  questions: Question[],
+  progressMap: Record<string, QuestionProgress> = {},
+  subject = 'all',
+): ChapterCountItem[] {
+  const map = new Map<string, ChapterCountItem>();
+  for (const q of questions) {
+    if (subject !== 'all' && q.subject !== subject) continue;
+    const chapter = q.chapter.trim() || '未分章节';
+    let entry = map.get(chapter);
+    if (!entry) {
+      entry = { chapter, count: 0, unattempted: 0 };
+      map.set(chapter, entry);
+    }
+    entry.count += 1;
+    if ((progressMap[q.id]?.attempts ?? 0) === 0) entry.unattempted += 1;
+  }
+  return Array.from(map.values()).sort((a, b) => compareSectorTitles(a.chapter, b.chapter));
 }
 
 export function buildArchiveSectors(
@@ -95,30 +121,50 @@ export function buildArchiveSectors(
   const chapterSet = new Set(questions.map((q) => q.chapter.trim()).filter(Boolean));
   const subjectSet = new Set(questions.map((q) => q.subject.trim()).filter(Boolean));
 
-  let kind: ArchiveSectorNode['kind'] = 'subject';
-  const groupFn = (q: Question): string => {
-    if (chapterSet.size >= 2) {
-      kind = 'chapter';
-      return q.chapter.trim() || '未分章节';
-    }
-    if (subjectSet.size >= 2) {
-      kind = 'subject';
-      return q.subject.trim() || '未分类科目';
-    }
-    const firstTag = q.tags.find((t) => t.trim());
-    if (firstTag) {
-      kind = 'tag';
-      return firstTag.trim();
-    }
-    kind = chapterSet.size === 1 ? 'chapter' : 'subject';
-    return q.chapter.trim() || q.subject.trim() || '综合档案';
-  };
-
   // Pre-determine kind cleanly before looping
+  let kind: ArchiveSectorNode['kind'] = 'subject';
   if (chapterSet.size >= 2) kind = 'chapter';
   else if (subjectSet.size >= 2) kind = 'subject';
   else if (questions.some((q) => q.tags.some((t) => t.trim()))) kind = 'tag';
   else kind = chapterSet.size === 1 ? 'chapter' : 'subject';
+
+  // Detect duplicate chapter names across multiple subjects so they stay distinct
+  const collidingChapters = new Set<string>();
+  if (kind === 'chapter' && subjectSet.size >= 2) {
+    const chapterSubjects = new Map<string, Set<string>>();
+    for (const q of questions) {
+      const ch = q.chapter.trim() || '未分章节';
+      const subj = q.subject.trim() || '未分类';
+      let set = chapterSubjects.get(ch);
+      if (!set) {
+        set = new Set();
+        chapterSubjects.set(ch, set);
+      }
+      set.add(subj);
+    }
+    for (const [ch, set] of chapterSubjects.entries()) {
+      if (set.size >= 2) collidingChapters.add(ch);
+    }
+  }
+
+  let groupFn: (q: Question) => string;
+  if (kind === 'chapter') {
+    groupFn = (q: Question) => {
+      const ch = q.chapter.trim() || '未分章节';
+      if (collidingChapters.has(ch)) {
+        return `${q.subject.trim() || '未分类'} · ${ch}`;
+      }
+      return ch;
+    };
+  } else if (kind === 'subject') {
+    groupFn = (q: Question) => q.subject.trim() || '未分类科目';
+  } else {
+    groupFn = (q: Question) => {
+      const firstTag = q.tags.find((t) => t.trim());
+      if (firstTag) return firstTag.trim();
+      return q.chapter.trim() || q.subject.trim() || '综合档案';
+    };
+  }
 
   const groups = new Map<string, Question[]>();
   for (const q of questions) {

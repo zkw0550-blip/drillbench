@@ -15,7 +15,9 @@ import {
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
 import { stripMarkdownPreview } from '../lib/utils';
+import { getChaptersForScope } from '../lib/rhineArchive';
 import { DifficultyBadge, StatusIcon, TypeBadge } from '../components/common/Badges';
+import { Modal } from '../components/common/Modal';
 
 const PAGE_SIZE = 25;
 
@@ -38,6 +40,7 @@ export const BankPage: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('all');
+  const [chapterFilter, setChapterFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
   const [tagFilter, setTagFilter] = useState('all');
@@ -49,10 +52,53 @@ export const BankPage: React.FC = () => {
   const [batchDiff, setBatchDiff] = useState<Difficulty | ''>('');
   const [batchTag, setBatchTag] = useState('');
 
+  // Same-bank pruning panel & unified confirmation modal
+  const [prunePanelOpen, setPrunePanelOpen] = useState(false);
+  const [pruneSubject, setPruneSubject] = useState('');
+  const [pruneSelectedChapters, setPruneSelectedChapters] = useState<string[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    description: string;
+    ids: string[];
+  } | null>(null);
+
+  const availableFilterChapters = useMemo(
+    () => getChaptersForScope(questions, progressMap, subjectFilter),
+    [questions, progressMap, subjectFilter],
+  );
+
+  const effectivePruneSubject =
+    pruneSubject && subjects.includes(pruneSubject) ? pruneSubject : (subjects[0] ?? '');
+
+  const pruneChapters = useMemo(
+    () =>
+      effectivePruneSubject
+        ? getChaptersForScope(questions, progressMap, effectivePruneSubject)
+        : [],
+    [questions, progressMap, effectivePruneSubject],
+  );
+
+  const pruneSubjectIds = useMemo(
+    () =>
+      effectivePruneSubject
+        ? questions.filter((q) => q.subject === effectivePruneSubject).map((q) => q.id)
+        : [],
+    [questions, effectivePruneSubject],
+  );
+
+  const pruneSelectedIds = useMemo(() => {
+    if (!effectivePruneSubject || pruneSelectedChapters.length === 0) return [];
+    const set = new Set(pruneSelectedChapters);
+    return questions
+      .filter((q) => q.subject === effectivePruneSubject && set.has(q.chapter.trim() || '未分章节'))
+      .map((q) => q.id);
+  }, [questions, effectivePruneSubject, pruneSelectedChapters]);
+
   const filtered = useMemo(() => {
     const qLower = query.trim().toLowerCase();
     return questions.filter((item) => {
       if (subjectFilter !== 'all' && item.subject !== subjectFilter) return false;
+      if (chapterFilter !== 'all' && (item.chapter.trim() || '未分章节') !== chapterFilter) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (diffFilter !== 'all' && item.difficulty !== diffFilter) return false;
       if (tagFilter !== 'all' && !item.tags.includes(tagFilter)) return false;
@@ -68,7 +114,7 @@ export const BankPage: React.FC = () => {
       }
       return true;
     });
-  }, [questions, progressMap, query, subjectFilter, typeFilter, diffFilter, tagFilter, statusFilter]);
+  }, [questions, progressMap, query, subjectFilter, chapterFilter, typeFilter, diffFilter, tagFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -98,6 +144,9 @@ export const BankPage: React.FC = () => {
     });
   };
 
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((item) => selectedIds.has(item.id));
+
   const selectedArray = useMemo(
     () => Array.from(selectedIds).filter((id) => questions.some((q) => q.id === id)),
     [selectedIds, questions],
@@ -119,6 +168,26 @@ export const BankPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={subjects.length === 0}
+            onClick={() => {
+              if (!prunePanelOpen && subjectFilter !== 'all') {
+                setPruneSubject(subjectFilter);
+                setPruneSelectedChapters([]);
+              }
+              setPrunePanelOpen((v) => !v);
+            }}
+            className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            style={
+              prunePanelOpen
+                ? { borderColor: 'var(--hard)', color: 'var(--hard)', background: 'var(--hard-soft)' }
+                : undefined
+            }
+          >
+            <Trash2 size={14} /> 题库删减
+          </button>
+
           <button
             type="button"
             onClick={openNewQuestionEditor}
@@ -182,7 +251,7 @@ export const BankPage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="db-card grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="db-card grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 lg:grid-cols-7">
         <div className="relative lg:col-span-2">
           <Search
             size={14}
@@ -203,6 +272,7 @@ export const BankPage: React.FC = () => {
           value={subjectFilter}
           onChange={(e) => {
             setSubjectFilter(e.target.value);
+            setChapterFilter('all');
             setPage(1);
           }}
           className="db-input px-2.5 py-1.5 text-xs"
@@ -210,6 +280,21 @@ export const BankPage: React.FC = () => {
           <option value="all">全部科目</option>
           {subjects.map((s) => (
             <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+        <select
+          value={chapterFilter}
+          onChange={(e) => {
+            setChapterFilter(e.target.value);
+            setPage(1);
+          }}
+          className="db-input px-2.5 py-1.5 text-xs"
+        >
+          <option value="all">全部单元/章节</option>
+          {availableFilterChapters.map((c) => (
+            <option key={c.chapter} value={c.chapter}>
+              {c.chapter} ({c.count})
+            </option>
           ))}
         </select>
         <select
@@ -268,6 +353,120 @@ export const BankPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Same-Bank Prune Panel */}
+      {prunePanelOpen && effectivePruneSubject && (
+        <div
+          className="db-card space-y-3 border p-4 text-xs"
+          style={{ borderColor: 'var(--hard)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold" style={{ color: 'var(--hard)' }}>
+                题库删减管理
+              </span>
+              <select
+                value={effectivePruneSubject}
+                onChange={(e) => {
+                  setPruneSubject(e.target.value);
+                  setPruneSelectedChapters([]);
+                }}
+                className="db-input px-2.5 py-1 text-xs"
+              >
+                {subjects.map((s) => (
+                  <option key={s} value={s}>
+                    {s}（{questions.filter((q) => q.subject === s).length} 题）
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPruneSelectedChapters(pruneChapters.map((c) => c.chapter))}
+                className="text-[11px] underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                全选所有单元
+              </button>
+              <button
+                type="button"
+                disabled={pruneSelectedChapters.length === 0}
+                onClick={() => setPruneSelectedChapters([])}
+                className="text-[11px] underline disabled:opacity-40"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                取消全选
+              </button>
+            </div>
+          </div>
+
+          <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto pr-1">
+            {pruneChapters.map((ch) => {
+              const checked = pruneSelectedChapters.includes(ch.chapter);
+              return (
+                <label
+                  key={ch.chapter}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors"
+                  style={{
+                    borderColor: checked ? 'var(--hard)' : 'var(--border)',
+                    background: checked ? 'var(--hard-soft)' : 'var(--bg-elevated)',
+                    color: checked ? 'var(--hard)' : 'var(--text-primary)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setPruneSelectedChapters((prev) =>
+                        prev.includes(ch.chapter)
+                          ? prev.filter((x) => x !== ch.chapter)
+                          : [...prev, ch.chapter],
+                      )
+                    }
+                    className="accent-[var(--hard)]"
+                  />
+                  <span>{ch.chapter}</span>
+                  <span className="font-mono-code opacity-75">· {ch.count} 题</span>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+            <button
+              type="button"
+              disabled={pruneSelectedIds.length === 0}
+              onClick={() =>
+                setDeleteConfirm({
+                  title: '确认删减已选单元',
+                  description: `即将从题库「${effectivePruneSubject}」删除 ${pruneSelectedChapters.length} 个单元，共 ${pruneSelectedIds.length} 道题目（同题库其他单元将完整保留）。`,
+                  ids: pruneSelectedIds,
+                })
+              }
+              className="db-btn-ghost px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+              style={{ borderColor: 'var(--hard)', color: 'var(--hard)' }}
+            >
+              删减已选单元（{pruneSelectedIds.length} 题）
+            </button>
+            <button
+              type="button"
+              disabled={pruneSubjectIds.length === 0}
+              onClick={() =>
+                setDeleteConfirm({
+                  title: `确认删除整个题库「${effectivePruneSubject}」`,
+                  description: `即将删除题库「${effectivePruneSubject}」下的全部 ${pruneSubjectIds.length} 道题目，此操作不可撤销（其他科目题库不受影响）。`,
+                  ids: pruneSubjectIds,
+                })
+              }
+              className="rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+              style={{ background: 'var(--hard)' }}
+            >
+              删除整个题库「{effectivePruneSubject}」（{pruneSubjectIds.length} 题）
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Batch Action Bar */}
       {selectedArray.length > 0 && (
         <div
@@ -278,6 +477,24 @@ export const BankPage: React.FC = () => {
             <span className="font-semibold" style={{ color: 'var(--accent)' }}>
               已选 {selectedArray.length} 题
             </span>
+            {filtered.length > 0 && !allFilteredSelected && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set(filtered.map((q) => q.id)))}
+                className="underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                全选筛选全部 {filtered.length} 题
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="underline"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              清空选择
+            </button>
             <select
               value={batchDiff}
               onChange={(e) => setBatchDiff(e.target.value as Difficulty | '')}
@@ -341,11 +558,13 @@ export const BankPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={async () => {
-                await deleteQuestions(selectedArray);
-                setSelectedIds(new Set());
-                notify(`已删除 ${selectedArray.length} 道题目`, 'info');
-              }}
+              onClick={() =>
+                setDeleteConfirm({
+                  title: '确认批量删除选中题目',
+                  description: `即将删除当前勾选的 ${selectedArray.length} 道题目，此操作不可撤销。`,
+                  ids: selectedArray,
+                })
+              }
               className="rounded-md px-2.5 py-1 font-semibold text-white"
               style={{ background: 'var(--hard)' }}
             >
@@ -488,10 +707,13 @@ export const BankPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              await deleteQuestions([q.id]);
-                              notify('已删除该题目', 'info');
-                            }}
+                            onClick={() =>
+                              setDeleteConfirm({
+                                title: '确认删除该题目',
+                                description: `即将删除：${stripMarkdownPreview(q.stem).slice(0, 80)}${q.stem.length > 80 ? '…' : ''}`,
+                                ids: [q.id],
+                              })
+                            }
                             className="rounded p-1 hover:bg-[var(--bg-elevated)]"
                             style={{ color: 'var(--text-muted)' }}
                             title="删除"
@@ -510,12 +732,24 @@ export const BankPage: React.FC = () => {
 
         {/* Pagination */}
         <div
-          className="flex items-center justify-between border-t px-4 py-2.5 text-xs"
+          className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs"
           style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
         >
-          <span>
-            第 {safePage} / {totalPages} 页 · 共 {filtered.length} 条
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              第 {safePage} / {totalPages} 页 · 共 {filtered.length} 条
+            </span>
+            {filtered.length > pageItems.length && !allFilteredSelected && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set(filtered.map((q) => q.id)))}
+                className="underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                全选筛选全部 {filtered.length} 题
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -536,6 +770,49 @@ export const BankPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Unified Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        title={deleteConfirm?.title ?? '确认删除'}
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm(null)}
+              className="db-btn-ghost px-3 py-1.5 text-xs"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!deleteConfirm) return;
+                const { ids } = deleteConfirm;
+                setDeleteConfirm(null);
+                await deleteQuestions(ids);
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  ids.forEach((id) => next.delete(id));
+                  return next;
+                });
+                setPruneSelectedChapters([]);
+                notify(`已删除 ${ids.length} 道题目`, 'info');
+              }}
+              className="rounded-md px-3.5 py-1.5 text-xs font-semibold text-white"
+              style={{ background: 'var(--hard)' }}
+            >
+              确认删除（{deleteConfirm?.ids.length ?? 0} 题）
+            </button>
+          </div>
+        }
+      >
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+          {deleteConfirm?.description}
+        </p>
+      </Modal>
     </div>
   );
 };

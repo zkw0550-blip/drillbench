@@ -7,6 +7,7 @@ import {
   buildThirtyDayBars,
   computeMobiusArcIntensity,
   formatStudyHours,
+  getChaptersForScope,
   MOBIUS_SECTOR_ANGLES,
 } from '../src/lib/rhineArchive';
 
@@ -236,6 +237,47 @@ describe('rhineArchive', () => {
       // Wrap-around across 0 / 2π
       expect(computeMobiusArcIntensity(Math.PI * 2 + MOBIUS_SECTOR_ANGLES[5], 5)).toBeCloseTo(1, 5);
       expect(computeMobiusArcIntensity(-Math.PI * 2 + MOBIUS_SECTOR_ANGLES[0], 0)).toBeCloseTo(1, 5);
+    });
+  });
+
+  describe('all-units and multi-subject helpers', () => {
+    it('returns all chapters when maxCount is 0 and sorts Chinese numerals naturally', () => {
+      const qs = Array.from({ length: 10 }, (_, idx) =>
+        makeQuestion(`u${idx + 1}`, { chapter: `第${idx + 1}章 单元${idx + 1}` }),
+      ).reverse();
+      const sectors = buildArchiveSectors(qs, {}, 'all', 0);
+      expect(sectors).toHaveLength(10);
+      expect(sectors[0].title).toBe('第1章 单元1');
+      expect(sectors[9].title).toBe('第10章 单元10');
+    });
+
+    it('disambiguates identical chapter titles across different subjects', () => {
+      const qs = [
+        makeQuestion('r1', { subject: '内科学-呼吸系统', chapter: '第一章 总论' }),
+        makeQuestion('e1', { subject: '内科学-内分泌系统', chapter: '第一章 总论' }),
+        makeQuestion('r2', { subject: '内科学-呼吸系统', chapter: '第二章 哮喘' }),
+      ];
+      const sectors = buildArchiveSectors(qs, {}, 'all', 0);
+      expect(sectors.map((s) => s.title)).toContain('内科学-呼吸系统 · 第一章 总论');
+      expect(sectors.map((s) => s.title)).toContain('内科学-内分泌系统 · 第一章 总论');
+      expect(sectors.map((s) => s.title)).toContain('第二章 哮喘');
+    });
+
+    it('getChaptersForScope filters by subject, tracks unattempted, and sorts naturally', () => {
+      const qs = [
+        makeQuestion('a1', { subject: '外科', chapter: '第十章 乙' }),
+        makeQuestion('a2', { subject: '外科', chapter: '第二章 甲' }),
+        makeQuestion('a3', { subject: '外科', chapter: '第二章 甲' }),
+        makeQuestion('b1', { subject: '内科', chapter: '第一章 丙' }),
+      ];
+      const prog: Record<string, QuestionProgress> = {
+        a2: makeProgress('a2', { attempts: 1, correctCount: 1, lastResult: 'correct' }),
+      };
+      const surf = getChaptersForScope(qs, prog, '外科');
+      expect(surf).toEqual([
+        { chapter: '第二章 甲', count: 2, unattempted: 1 },
+        { chapter: '第十章 乙', count: 1, unattempted: 1 },
+      ]);
     });
   });
 });
