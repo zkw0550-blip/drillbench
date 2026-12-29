@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Flame, Gauge, History, Play, RotateCcw, Shuffle, Target, Trash2, Volume2, VolumeX, Zap } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Cpu, Flame, Gauge, History, Play, RotateCcw, Shuffle, Target, Trash2, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import type { CyberIntensity, Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import { emitCyberFx, getCyberHeatTier, playCyberSfx } from '../lib/cyberFx';
@@ -24,7 +24,6 @@ export const PracticePage: React.FC = () => {
     questions,
     progressMap,
     subjects,
-    allTags,
     settings,
     launchIntent,
     clearLaunchIntent,
@@ -49,6 +48,7 @@ export const PracticePage: React.FC = () => {
   // Config filters
   const [subject, setSubject] = useState('all');
   const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
+  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
   const [tag, setTag] = useState('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
@@ -251,6 +251,7 @@ export const PracticePage: React.FC = () => {
 
     if (intent.subject) {
       setSubject(intent.subject);
+      setSelectedChapters([]);
       list = list.filter((q) => q.subject === intent.subject);
     }
     if (intent.tag) {
@@ -848,15 +849,47 @@ export const PracticePage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
-                知识点标签
-              </label>
-              <select value={tag} onChange={(e) => setTag(e.target.value)} className="db-input w-full px-3 py-2 text-xs">
-                <option value="all">全部标签</option>
-                {allTags.map((t) => (
-                  <option key={t} value={t}>#{t}</option>
-                ))}
-              </select>
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <label style={{ color: 'var(--text-secondary)' }}>单元范围</label>
+                {selectedChapters.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChapters([])}
+                    className="text-[11px] underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    清空已选
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="单元范围"
+                aria-expanded={unitPickerOpen}
+                disabled={availableChapters.length === 0}
+                onClick={() => setUnitPickerOpen((v) => !v)}
+                className="db-input flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs disabled:opacity-50"
+                style={
+                  unitPickerOpen || selectedChapters.length > 0
+                    ? { borderColor: 'var(--accent)' }
+                    : undefined
+                }
+              >
+                <span className="truncate">
+                  {availableChapters.length === 0
+                    ? '暂无单元数据'
+                    : selectedChapters.length === 0
+                      ? `全部单元（共 ${availableChapters.length} 个，点击可多选）`
+                      : selectedChapters.length === 1
+                        ? selectedChapters[0]
+                        : `已选 ${selectedChapters.length} 个单元：${selectedChapters.slice(0, 2).join('、')}${selectedChapters.length > 2 ? '…' : ''}`}
+                </span>
+                <ChevronDown
+                  size={14}
+                  className={`shrink-0 transition-transform ${unitPickerOpen ? 'rotate-180' : ''}`}
+                  style={{ color: 'var(--text-muted)' }}
+                />
+              </button>
             </div>
             <div>
               <label className="mb-1 block text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -903,11 +936,35 @@ export const PracticePage: React.FC = () => {
             </div>
           </div>
 
-          {availableChapters.length > 0 && (
-            <div className="space-y-2 rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+          {tag !== 'all' && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              style={{ borderColor: 'var(--accent)', background: 'var(--accent-soft)' }}
+            >
+              <span style={{ color: 'var(--text-primary)' }}>
+                已从仪表盘带入薄弱标签筛选：<strong>#{tag}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setTag('all')}
+                className="flex items-center gap-1 text-[11px] font-medium underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                <X size={12} />
+                清除标签筛选
+              </button>
+            </div>
+          )}
+
+          {unitPickerOpen && availableChapters.length > 0 && (
+            <div
+              data-testid="practice-unit-panel"
+              className="space-y-2 rounded-lg border p-3"
+              style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                  单元 / 章节范围（可多选不同单元）
+                  选择单元范围（可多选不同单元）
                   {selectedChapters.length > 0 ? (
                     <strong className="ml-1.5" style={{ color: 'var(--accent)' }}>
                       已选 {selectedChapters.length} 个
@@ -934,6 +991,14 @@ export const PracticePage: React.FC = () => {
                   >
                     清空
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnitPickerOpen(false)}
+                    className="text-[11px] underline"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    收起
+                  </button>
                 </div>
               </div>
               <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pr-1">
@@ -943,6 +1008,7 @@ export const PracticePage: React.FC = () => {
                     <button
                       key={ch.chapter}
                       type="button"
+                      data-unit-chip="true"
                       onClick={() =>
                         setSelectedChapters((prev) =>
                           prev.includes(ch.chapter)

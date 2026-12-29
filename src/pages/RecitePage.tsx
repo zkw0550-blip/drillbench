@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, FileText } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, FileText, X } from 'lucide-react';
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
 import { getChaptersForScope } from '../lib/rhineArchive';
@@ -12,7 +12,6 @@ export const RecitePage: React.FC = () => {
     questions,
     progressMap,
     subjects,
-    allTags,
     settings,
     launchIntent,
     clearLaunchIntent,
@@ -30,6 +29,7 @@ export const RecitePage: React.FC = () => {
 
   const [subject, setSubject] = useState('all');
   const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
+  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
   const [tag, setTag] = useState('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | 'all'>('all');
   const [diffFilter, setDiffFilter] = useState<Difficulty | 'all'>('all');
@@ -51,7 +51,10 @@ export const RecitePage: React.FC = () => {
       return;
     }
     setCustomIds(null);
-    if (intent.subject) setSubject(intent.subject);
+    if (intent.subject) {
+      setSubject(intent.subject);
+      setSelectedChapters([]);
+    }
     if (intent.tag) setTag(intent.tag);
     if (intent.onlyBookmarked) setScope('bookmarked');
     else if (intent.onlyWrong) setScope('wrong');
@@ -223,20 +226,37 @@ export const RecitePage: React.FC = () => {
             <option key={s} value={s}>{s}</option>
           ))}
         </select>
-        <select
-          value={tag}
-          onChange={(e) => {
+        <button
+          type="button"
+          aria-label="单元范围"
+          aria-expanded={unitPickerOpen}
+          disabled={availableChapters.length === 0}
+          onClick={() => {
             setCustomIds(null);
-            setTag(e.target.value);
-            setIndex(0);
+            setUnitPickerOpen((v) => !v);
           }}
-          className="db-input px-2.5 py-1.5 text-xs"
+          className="db-input flex items-center justify-between gap-1.5 px-2.5 py-1.5 text-left text-xs disabled:opacity-50"
+          style={
+            unitPickerOpen || selectedChapters.length > 0
+              ? { borderColor: 'var(--accent)' }
+              : undefined
+          }
         >
-          <option value="all">全部标签</option>
-          {allTags.map((t) => (
-            <option key={t} value={t}>#{t}</option>
-          ))}
-        </select>
+          <span className="truncate">
+            {availableChapters.length === 0
+              ? '暂无单元'
+              : selectedChapters.length === 0
+                ? `全部单元（${availableChapters.length}）`
+                : selectedChapters.length === 1
+                  ? selectedChapters[0]
+                  : `已选 ${selectedChapters.length} 个单元`}
+          </span>
+          <ChevronDown
+            size={13}
+            className={`shrink-0 transition-transform ${unitPickerOpen ? 'rotate-180' : ''}`}
+            style={{ color: 'var(--text-muted)' }}
+          />
+        </button>
         <select
           value={typeFilter}
           onChange={(e) => {
@@ -267,11 +287,34 @@ export const RecitePage: React.FC = () => {
         </select>
       </div>
 
-      {!customIds && availableChapters.length > 0 && (
-        <div className="db-card space-y-2 p-3">
+      {tag !== 'all' && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+          style={{ borderColor: 'var(--accent)', background: 'var(--accent-soft)' }}
+        >
+          <span style={{ color: 'var(--text-primary)' }}>
+            已从仪表盘带入薄弱标签筛选：<strong>#{tag}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setTag('all');
+              setIndex(0);
+            }}
+            className="flex items-center gap-1 text-[11px] font-medium underline"
+            style={{ color: 'var(--accent)' }}
+          >
+            <X size={12} />
+            清除标签筛选
+          </button>
+        </div>
+      )}
+
+      {unitPickerOpen && !customIds && availableChapters.length > 0 && (
+        <div data-testid="recite-unit-panel" className="db-card space-y-2 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span style={{ color: 'var(--text-secondary)' }}>
-              单元 / 章节多选
+              单元范围（可多选不同单元）
               {selectedChapters.length > 0 ? (
                 <strong className="ml-1.5" style={{ color: 'var(--accent)' }}>
                   已选 {selectedChapters.length} 个
@@ -284,6 +327,7 @@ export const RecitePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setCustomIds(null);
                   setSelectedChapters(availableChapters.map((c) => c.chapter));
                   setIndex(0);
                 }}
@@ -296,6 +340,7 @@ export const RecitePage: React.FC = () => {
                 type="button"
                 disabled={selectedChapters.length === 0}
                 onClick={() => {
+                  setCustomIds(null);
                   setSelectedChapters([]);
                   setIndex(0);
                 }}
@@ -303,6 +348,14 @@ export const RecitePage: React.FC = () => {
                 style={{ color: 'var(--text-muted)' }}
               >
                 清空
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnitPickerOpen(false)}
+                className="text-[11px] underline"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                收起
               </button>
             </div>
           </div>
@@ -313,7 +366,9 @@ export const RecitePage: React.FC = () => {
                 <button
                   key={ch.chapter}
                   type="button"
+                  data-unit-chip="true"
                   onClick={() => {
+                    setCustomIds(null);
                     setSelectedChapters((prev) =>
                       prev.includes(ch.chapter)
                         ? prev.filter((x) => x !== ch.chapter)

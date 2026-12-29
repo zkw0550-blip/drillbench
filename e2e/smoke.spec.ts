@@ -35,13 +35,18 @@ test.describe('DrillBench E2E smoke tests', () => {
     await page.goto('/#/practice');
     await expect(page.getByText('顺序 / 专项 / 随机刷题')).toBeVisible({ timeout: 10_000 });
 
-    // Verify note button removed, unit multi-select works, and option focus does not carry over
-    await expect(page.getByText('单元 / 章节范围（可多选不同单元）')).toBeVisible({ timeout: 10_000 });
+    // Verify note button removed, tag selector replaced by unit scope picker, and option focus does not carry over
+    await expect(page.getByText('知识点标签')).toHaveCount(0);
     const fullCountText = await page.locator('strong.font-mono-code.text-base').first().innerText();
-    await page.getByText('单元 / 章节范围（可多选不同单元）').locator('..').locator('..').locator('button').nth(2).click();
+    await page.getByRole('button', { name: '单元范围' }).click();
+    const unitPanel = page.getByTestId('practice-unit-panel');
+    await expect(unitPanel).toBeVisible();
+    await unitPanel.locator('button[data-unit-chip="true"]').first().click();
     const filteredCountText = await page.locator('strong.font-mono-code.text-base').first().innerText();
     expect(Number(filteredCountText)).toBeLessThan(Number(fullCountText));
-    await page.getByRole('button', { name: '清空', exact: true }).click();
+    await unitPanel.getByRole('button', { name: '清空', exact: true }).click();
+    await unitPanel.getByRole('button', { name: '收起', exact: true }).click();
+    await expect(unitPanel).toBeHidden();
 
     // Start a practice session
     await page.getByRole('button', { name: /开始刷题/ }).first().click();
@@ -194,6 +199,35 @@ test.describe('DrillBench E2E smoke tests', () => {
     await expect(
       page.getByText(`共 ${beforeTotal - pruneCount} 题 · 当前筛选匹配`),
     ).toBeVisible({ timeout: 10_000 });
+
+    expect(errors).toEqual([]);
+  });
+
+  test('uses unit scope selectors instead of tag selectors in recite and exam pages', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#/recite');
+    await expect(page.getByText('背题 / 考前速刷模式')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('全部标签')).toHaveCount(0);
+
+    await page.getByRole('button', { name: '单元范围' }).click();
+    const recitePanel = page.getByTestId('recite-unit-panel');
+    await expect(recitePanel).toBeVisible();
+    await recitePanel.locator('button[data-unit-chip="true"]').first().click();
+    await expect(recitePanel.getByText('已选 1 个')).toBeVisible();
+    await recitePanel.getByRole('button', { name: '清空', exact: true }).click();
+    await recitePanel.getByRole('button', { name: '收起', exact: true }).click();
+    await expect(recitePanel).toBeHidden();
+
+    await page.goto('/#/exam');
+    await expect(page.getByText('全真模拟考试')).toBeVisible({ timeout: 10_000 });
+    const scopeSelect = page.getByText('抽题范围').locator('..').locator('select');
+    await expect(scopeSelect.locator('option', { hasText: '按标签抽取' })).toHaveCount(0);
+    await expect(scopeSelect.locator('option', { hasText: '按单元范围抽取（支持多选）' })).toHaveCount(1);
+    await scopeSelect.selectOption('chapter');
+    await expect(page.getByText(/默认全部 \d+ 个单元/)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

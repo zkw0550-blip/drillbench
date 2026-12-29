@@ -45,7 +45,6 @@ export const ExamPage: React.FC = () => {
     questions,
     progressMap,
     subjects,
-    allTags,
     settings,
     launchIntent,
     clearLaunchIntent,
@@ -62,11 +61,10 @@ export const ExamPage: React.FC = () => {
 
   // Config state
   const [title, setTitle] = useState('全真模拟测试');
-  const [scope, setScope] = useState<'all' | 'subject' | 'chapter' | 'tag' | 'wrong' | 'custom'>('all');
+  const [scope, setScope] = useState<'all' | 'subject' | 'chapter' | 'wrong' | 'custom'>('all');
   const [selectedSubject, setSelectedSubject] = useState('');
   const [chapterSubject, setChapterSubject] = useState('all');
   const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
-  const [selectedTag, setSelectedTag] = useState('');
   const [customIds, setCustomIds] = useState<string[]>([]);
 
   const [singleCount, setSingleCount] = useState(10);
@@ -137,11 +135,8 @@ export const ExamPage: React.FC = () => {
         return true;
       });
     }
-    if (scope === 'tag' && selectedTag) {
-      return questions.filter((q) => q.tags.includes(selectedTag));
-    }
     return questions;
-  }, [questions, progressMap, scope, customIds, selectedSubject, chapterSubject, selectedChapters, selectedTag]);
+  }, [questions, progressMap, scope, customIds, selectedSubject, chapterSubject, selectedChapters]);
 
   const available = useMemo(
     () => ({
@@ -364,8 +359,7 @@ export const ExamPage: React.FC = () => {
               >
                 <option value="all">全部题库（{questions.length} 题）</option>
                 <option value="subject">按科目抽取</option>
-                <option value="chapter">按单元/章节多选抽取</option>
-                <option value="tag">按标签抽取</option>
+                <option value="chapter">按单元范围抽取（支持多选）</option>
                 <option value="wrong">仅从错题本组卷</option>
                 {customIds.length > 0 && (
                   <option value="custom">自定义选题（{customIds.length} 题）</option>
@@ -452,20 +446,6 @@ export const ExamPage: React.FC = () => {
                     );
                   })}
                 </div>
-              </div>
-            )}
-            {scope === 'tag' && (
-              <div className="sm:col-span-2">
-                <select
-                  value={selectedTag}
-                  onChange={(e) => setSelectedTag(e.target.value)}
-                  className="db-input w-full px-3 py-2 text-xs"
-                >
-                  <option value="">请选择标签...</option>
-                  {allTags.map((t) => (
-                    <option key={t} value={t}>#{t}</option>
-                  ))}
-                </select>
               </div>
             )}
           </div>
