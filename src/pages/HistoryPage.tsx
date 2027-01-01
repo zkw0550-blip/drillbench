@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Eye, RotateCcw, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import type { SessionRecord } from '../types';
 import { useApp } from '../store/AppContext';
 import { formatDateTime, formatDurationHuman } from '../lib/utils';
@@ -338,7 +338,7 @@ export const HistoryPage: React.FC = () => {
                               color: 'var(--info)',
                             }}
                           >
-                            <Sparkles size={11} /> 问 Gemini
+                            <Copy size={11} /> 复制 Good Learning 提示词
                           </button>
                         </div>
                       </div>

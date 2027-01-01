@@ -20,7 +20,7 @@ const GROUPS = [
       { keys: ['→', 'J'], desc: '下一题' },
       { keys: ['F'], desc: '收藏 / 取消收藏当前题' },
       { keys: ['M'], desc: '模拟考中标记待查' },
-      { keys: ['G'], desc: '将当前题目发给 Gemini 解析' },
+      { keys: ['G'], desc: '复制当前题目的 Good Learning 分析提示词' },
     ],
   },
   {

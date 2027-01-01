@@ -1,10 +1,12 @@
-import type { Question, QuestionType } from '../types';
+import type { Difficulty, MistakeReason, Question, QuestionType } from '../types';
+import { MISTAKE_REASON_MAP } from './mistakeInsights';
 
 export type GeminiPromptPreset = 'explain' | 'mistake' | 'similar' | 'summary';
 
 export interface GeminiQuestionContext {
   question: Question;
   userAnswer?: string[];
+  mistakeReason?: MistakeReason;
   includeAnswer?: boolean;
   defaultPreset?: GeminiPromptPreset;
 }
@@ -61,6 +63,22 @@ const TYPE_LABEL_MAP: Record<QuestionType, string> = {
   boolean: '判断题',
 };
 
+const DIFFICULTY_LABEL_MAP: Record<Difficulty, string> = {
+  easy: '简单',
+  medium: '中等',
+  hard: '困难',
+};
+
+function normalizeAnswerSet(ans: string[]): string[] {
+  return Array.from(new Set(ans.map((x) => x.trim().toUpperCase()).filter(Boolean))).sort();
+}
+
+function isSameAnswer(a: string[], b: string[]): boolean {
+  const na = normalizeAnswerSet(a);
+  const nb = normalizeAnswerSet(b);
+  return na.length > 0 && na.length === nb.length && na.every((v, idx) => v === nb[idx]);
+}
+
 function formatAnswerText(type: QuestionType, ans: string[]): string {
   if (ans.length === 0) return '未作答';
   if (type === 'boolean') {
@@ -114,6 +132,87 @@ export function buildGeminiPrompt(
   return lines.join('\n');
 }
 
+export function buildGoodLearningPrompt(
+  ctx: GeminiQuestionContext,
+  preset: GeminiPromptPreset = ctx.defaultPreset ?? 'explain',
+): string {
+  const { question, userAnswer, mistakeReason, includeAnswer = true } = ctx;
+
+  const metaLines: string[] = [`- 题型：${TYPE_LABEL_MAP[question.type]}`];
+  if (question.subject) metaLines.push(`- 科目：${question.subject}`);
+  if (question.chapter) metaLines.push(`- 单元/章节：${question.chapter}`);
+  metaLines.push(`- 难度：${DIFFICULTY_LABEL_MAP[question.difficulty]}`);
+  if (question.tags.length > 0) {
+    metaLines.push(`- 标签：${question.tags.map((t) => `#${t}`).join(' ')}`);
+  }
+
+  const hasUserAnswer = Boolean(userAnswer && userAnswer.length > 0);
+  const hasRefAnswer = includeAnswer && question.answer.length > 0;
+  const isAnsweredWrong =
+    hasUserAnswer && hasRefAnswer && !isSameAnswer(userAnswer!, question.answer);
+
+  const lines: string[] = [
+    '请使用 good-learning skill（good-learning 技能），按「答疑与错题」流程帮我深度分析下面这道题目。',
+    '（请直接在对话中输出清晰文字解析，无需先询问整套备考计划，也暂不导出 PDF。）',
+    '',
+    '【题目信息】',
+    ...metaLines,
+    '',
+    '【题干】',
+    question.stem.trim(),
+  ];
+
+  if (question.options.length > 0) {
+    lines.push('', '【选项】');
+    for (const opt of question.options) {
+      lines.push(`${opt.key}. ${opt.text}`);
+    }
+  }
+
+  if (hasUserAnswer) {
+    const statusSuffix = hasRefAnswer
+      ? isAnsweredWrong
+        ? '（作答错误）'
+        : '（作答正确）'
+      : '';
+    lines.push('', `【我的作答】${formatAnswerText(question.type, userAnswer!)}${statusSuffix}`);
+  }
+
+  if (mistakeReason && MISTAKE_REASON_MAP[mistakeReason]) {
+    lines.push('', `【我标记的错因】${MISTAKE_REASON_MAP[mistakeReason].label}`);
+  }
+
+  if (includeAnswer) {
+    if (question.answer.length > 0) {
+      lines.push('', `【参考答案】${formatAnswerText(question.type, question.answer)}`);
+    }
+    if (question.explanation.trim()) {
+      lines.push('', '【题库原解析】', question.explanation.trim());
+    }
+  }
+
+  const focusMistake = preset === 'mistake' || isAnsweredWrong;
+  lines.push('', '【分析要求（按 good-learning 规范）】');
+  if (!includeAnswer) {
+    lines.push('（我尚未查看参考答案，请先引导我定位关键思路与判断依据，最后再给出完整答案与逐项解析。）');
+  }
+  lines.push(
+    '1. 考点与前置条件：点明核心知识点、必要前置概念、适用条件与易错边界条件。',
+    '2. 分步剖析与干扰项辨析：先给明确结论与正确的第一步，再一步步讲清理由，并逐项说明正确项为何对、其余干扰项为何错及易混概念对比。',
+    focusMistake
+      ? '3. 错因定位（据实不编造）：结合我的作答定位具体错步；若缺少我的真实思路，请只用 1 个简短问题追问确认，不要替我编造错因。'
+      : '3. 审题与易错提醒：指出本题最常见的审题陷阱或概念混淆点，并总结一条 1 句话核对规则。',
+    '4. 举一反三（复做验证）：按 good-learning 变式训练法出 1 道改变条件的「新编题」（先给题干和选项，将参考答案与简短解析放在最后供我自检），并说明变式改变了什么条件。',
+    focusMistake
+      ? '5. 错题本精炼摘要：按 good-learning 错题本字段（原题出处：、考点：、作答原貌：、具体错步与错因：、完整订正：、复做核对点：）输出一段可直接归档的记录。'
+      : preset === 'summary'
+        ? '5. 考点速记卡片：最后用精炼条目汇总必须背牢的核心结论、对比表/公式与高频考法。'
+        : '5. 复习结论：最后用 1～2 句话归纳可复用的判断口诀或核对清单。',
+  );
+
+  return lines.join('\n');
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
@@ -134,6 +233,8 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     textarea.style.top = '0';
     textarea.style.left = '-9999px';
     textarea.style.opacity = '0';
+    textarea.style.fontSize = '16px';
+    textarea.style.pointerEvents = 'none';
     document.body.appendChild(textarea);
     textarea.focus();
     textarea.select();

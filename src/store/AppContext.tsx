@@ -58,7 +58,9 @@ import { applySRSRating, createInitialSRS, getDueQuestionIds } from '../lib/srs'
 import { buildSampleQuestions } from '../lib/sampleData';
 import {
   buildGeminiPrompt,
+  buildGoodLearningPrompt,
   copyAndOpenGeminiWeb,
+  copyTextToClipboard,
   type GeminiQuestionContext,
 } from '../lib/gemini';
 import {
@@ -135,7 +137,7 @@ export interface UIContextValue {
   openEditQuestionEditor: (q: Question) => void;
   closeQuestionEditor: () => void;
   geminiContext: GeminiQuestionContext | null;
-  askGemini: (ctx: GeminiQuestionContext) => void;
+  askGemini: (ctx: GeminiQuestionContext) => Promise<boolean>;
   closeGemini: () => void;
   toasts: ToastMessage[];
   notify: (text: string, tone?: ToastMessage['tone']) => void;
@@ -516,19 +518,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const askGemini = useCallback(
-    (ctx: GeminiQuestionContext) => {
-      if (settingsRef.current.geminiMode === 'web') {
-        const prompt = buildGeminiPrompt(ctx, ctx.defaultPreset ?? 'explain');
-        void copyAndOpenGeminiWeb(prompt).then(({ copied }) => {
-          if (copied) {
-            notify('已复制题目并打开 Gemini 网页版，粘贴 (Ctrl+V) 即可发送', 'success');
-          } else {
-            notify('已打开 Gemini 网页版，但自动复制失败，请手动复制题目', 'warning');
-          }
-        });
-        return;
+    async (ctx: GeminiQuestionContext): Promise<boolean> => {
+      const prog = progressRef.current[ctx.question.id];
+      const enrichedCtx: GeminiQuestionContext = {
+        ...ctx,
+        mistakeReason: ctx.mistakeReason ?? prog?.mistakeReason,
+      };
+      const mode = settingsRef.current.geminiMode;
+
+      if (mode === 'good-learning') {
+        const prompt = buildGoodLearningPrompt(
+          enrichedCtx,
+          enrichedCtx.defaultPreset ?? 'explain',
+        );
+        const copied = await copyTextToClipboard(prompt);
+        if (copied) {
+          notify('已复制 Good Learning 提示词，粘贴到 Antigravity 即可解析本题', 'success');
+          return true;
+        }
+        setGeminiContext(enrichedCtx);
+        notify('自动复制受限，已打开提示词窗口供手动复制', 'warning');
+        return false;
       }
-      setGeminiContext(ctx);
+
+      if (mode === 'web') {
+        const prompt = buildGeminiPrompt(enrichedCtx, enrichedCtx.defaultPreset ?? 'explain');
+        const { copied } = await copyAndOpenGeminiWeb(prompt);
+        if (copied) {
+          notify('已复制题目并打开 Gemini 网页版，粘贴 (Ctrl+V) 即可发送', 'success');
+        } else {
+          notify('已打开 Gemini 网页版，但自动复制失败，请手动复制题目', 'warning');
+        }
+        return copied;
+      }
+
+      setGeminiContext(enrichedCtx);
+      return false;
     },
     [notify],
   );

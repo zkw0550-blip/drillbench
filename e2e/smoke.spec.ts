@@ -54,8 +54,23 @@ test.describe('DrillBench E2E smoke tests', () => {
     await expect(page.getByTitle('个人笔记 (N)')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '从题库删去本题' })).toBeVisible();
 
-    // Selecting option A and going to next question should leave no focus on any option button
+    // Selecting option A, submitting to reveal result, copying Good Learning prompt, and moving to next question
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: /^A\s/ }).first().click();
+    await page.getByRole('button', { name: /提交答案/ }).click();
+    await expect(page.getByText('让 Gemini 深度剖析本题')).toHaveCount(0);
+    const copyGLBtn = page.getByRole('button', { name: '复制 Good Learning 解析提示词' });
+    await expect(copyGLBtn).toBeVisible();
+    await copyGLBtn.click();
+    await expect(page.getByRole('button', { name: '已复制，去 Antigravity 粘贴' })).toBeVisible();
+    await expect(page.getByText(/已复制 Good Learning 提示词/)).toBeVisible();
+    await expect(page.getByText('Antigravity Good Learning 提示词')).toHaveCount(0);
+    const copiedPrompt = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedPrompt).toContain('good-learning skill');
+    expect(copiedPrompt).toContain('【题干】');
+    expect(copiedPrompt).toContain('【参考答案】');
+    expect(copiedPrompt).toContain('【分析要求（按 good-learning 规范）】');
+
     await page.getByRole('button', { name: '下一题' }).click();
     const activeInOption = await page.evaluate(() => {
       const el = document.activeElement;

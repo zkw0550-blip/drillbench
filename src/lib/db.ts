@@ -50,7 +50,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   githubGistId: '',
   lastCloudSyncAt: 0,
   autoCloudBackup: true,
-  geminiMode: 'panel',
+  geminiMode: 'good-learning',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
   geminiBaseUrl: '',
@@ -753,7 +753,15 @@ export function loadSettings(): AppSettings {
         typeof parsed.autoCloudBackup === 'boolean'
           ? parsed.autoCloudBackup
           : DEFAULT_SETTINGS.autoCloudBackup,
-      geminiMode: parsed.geminiMode === 'web' ? 'web' : 'panel',
+      geminiMode:
+        parsed.geminiMode === 'web'
+          ? 'web'
+          : parsed.geminiMode === 'preview' ||
+              ((parsed.geminiMode as string | undefined) === 'panel' &&
+                typeof parsed.geminiApiKey === 'string' &&
+                parsed.geminiApiKey.trim().length > 0)
+            ? 'preview'
+            : 'good-learning',
       geminiApiKey:
         typeof parsed.geminiApiKey === 'string'
           ? parsed.geminiApiKey

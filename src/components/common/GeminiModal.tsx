@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import {
-  buildGeminiPrompt,
+  buildGoodLearningPrompt,
   callGeminiApi,
   copyAndOpenGeminiWeb,
   copyTextToClipboard,
@@ -117,7 +117,7 @@ export const GeminiModal: React.FC = () => {
     }
     const initPreset = geminiContext.defaultPreset ?? 'explain';
     const initInclude = geminiContext.includeAnswer ?? true;
-    const initialPrompt = buildGeminiPrompt(
+    const initialPrompt = buildGoodLearningPrompt(
       { ...geminiContext, includeAnswer: initInclude },
       initPreset,
     );
@@ -159,7 +159,7 @@ export const GeminiModal: React.FC = () => {
 
   const handleSelectPreset = (nextPreset: GeminiPromptPreset) => {
     setPreset(nextPreset);
-    const nextPrompt = buildGeminiPrompt({ ...geminiContext, includeAnswer }, nextPreset);
+    const nextPrompt = buildGoodLearningPrompt({ ...geminiContext, includeAnswer }, nextPreset);
     setPromptDraft(nextPrompt);
     if (hasApiKey) {
       void runApiConversation([{ role: 'user', text: nextPrompt }]);
@@ -168,7 +168,7 @@ export const GeminiModal: React.FC = () => {
 
   const handleToggleIncludeAnswer = (checked: boolean) => {
     setIncludeAnswer(checked);
-    const nextPrompt = buildGeminiPrompt({ ...geminiContext, includeAnswer: checked }, preset);
+    const nextPrompt = buildGoodLearningPrompt({ ...geminiContext, includeAnswer: checked }, preset);
     setPromptDraft(nextPrompt);
     if (hasApiKey) {
       void runApiConversation([{ role: 'user', text: nextPrompt }]);
@@ -191,7 +191,12 @@ export const GeminiModal: React.FC = () => {
   const handleCopyPrompt = async () => {
     const textToCopy = hasApiKey ? messages[0]?.text || promptDraft : promptDraft;
     const ok = await copyTextToClipboard(textToCopy);
-    notify(ok ? '已复制题目提示词' : '复制失败，请手动选中文本复制', ok ? 'success' : 'warning');
+    notify(
+      ok
+        ? '已复制 Good Learning 提示词，粘贴到 Antigravity 即可解析本题'
+        : '复制失败，请手动选中文本复制',
+      ok ? 'success' : 'warning',
+    );
   };
 
   const handleAppendNote = (replyText: string) => {
@@ -241,7 +246,7 @@ export const GeminiModal: React.FC = () => {
       title={
         <div className="flex flex-wrap items-center gap-2">
           <Sparkles size={17} style={{ color: '#818cf8' }} />
-          <span>Gemini AI 助教</span>
+          <span>Antigravity Good Learning 提示词</span>
           <TypeBadge type={question.type} compact />
           <DifficultyBadge difficulty={question.difficulty} compact />
           {question.subject && (
@@ -253,8 +258,8 @@ export const GeminiModal: React.FC = () => {
       }
       subtitle={
         hasApiKey
-          ? `站内 Gemini 直连（${settings.geminiModel}）· 支持一键复制发往网页版`
-          : '可一键复制发往 Gemini 网页版，或填入 Gemini API Key 站内对话'
+          ? `Good Learning 提示词预览 · 可选站内 Gemini 直连（${settings.geminiModel}）`
+          : '一键复制适配 Antigravity 平板 good-learning skill 的分析提示词（可选跳转网页版或配置 API）'
       }
       maxWidthClass="max-w-3xl"
       bodyClassName="space-y-4"
@@ -347,17 +352,22 @@ export const GeminiModal: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block" style={{ color: 'var(--text-secondary)' }}>
-                点击「问 Gemini」默认行为
+                点击按钮默认行为
               </label>
               <select
                 value={settings.geminiMode}
-                onChange={(e) =>
-                  updateSettings({ geminiMode: e.target.value === 'web' ? 'web' : 'panel' })
-                }
+                onChange={(e) => {
+                  const v = e.target.value;
+                  updateSettings({
+                    geminiMode:
+                      v === 'web' ? 'web' : v === 'preview' ? 'preview' : 'good-learning',
+                  });
+                }}
                 className="db-input w-full px-2.5 py-1.5 text-xs"
               >
-                <option value="panel">打开站内助教弹窗（推荐）</option>
-                <option value="web">一键复制并直接跳转网页版</option>
+                <option value="good-learning">一键复制 Good Learning 提示词（推荐）</option>
+                <option value="preview">打开提示词预览 / Gemini API 面板</option>
+                <option value="web">一键复制并跳转 Gemini 网页版</option>
               </select>
             </div>
             <div>
@@ -429,7 +439,7 @@ export const GeminiModal: React.FC = () => {
         <div className="space-y-3">
           <div>
             <div className="mb-1 flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
-              <span>即将发送给 Gemini 的内容（可自由编辑）：</span>
+              <span>即将复制到 Antigravity 的 Good Learning 提示词（可自由编辑）：</span>
               <span className="font-mono-code">{promptDraft.length} 字符</span>
             </div>
             <textarea
@@ -444,25 +454,34 @@ export const GeminiModal: React.FC = () => {
             <label className="flex cursor-pointer items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
               <input
                 type="checkbox"
-                checked={settings.geminiMode === 'web'}
+                checked={settings.geminiMode === 'good-learning'}
                 onChange={(e) =>
-                  updateSettings({ geminiMode: e.target.checked ? 'web' : 'panel' })
+                  updateSettings({ geminiMode: e.target.checked ? 'good-learning' : 'preview' })
                 }
                 className="accent-[#6366f1]"
               />
-              下次点击「问 Gemini」直接复制并跳转网页版（可在设置改回）
+              下次点击直接一键复制，不弹窗（可在设置改回）
             </label>
 
-            <button
-              type="button"
-              onClick={handleOpenWeb}
-              className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}
-            >
-              <Sparkles size={14} />
-              一键复制并打开 Gemini 网页版
-              <ExternalLink size={13} />
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenWeb}
+                className="db-btn-ghost flex items-center gap-1.5 px-3 py-2 text-xs"
+              >
+                <ExternalLink size={13} />
+                发往 Gemini 网页版
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyPrompt}
+                className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}
+              >
+                <Copy size={14} />
+                一键复制 Good Learning 提示词（粘贴到 Antigravity）
+              </button>
+            </div>
           </div>
 
           <div

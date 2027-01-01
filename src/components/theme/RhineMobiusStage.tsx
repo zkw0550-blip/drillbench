@@ -439,7 +439,7 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
         ctx.shadowColor = beaconColor;
         ctx.shadowBlur = 14;
         ctx.beginPath();
-        ctx.arc(beaconPt.x, beaconPt.y, 13 * highlightReveal + 2, 0, Math.PI * 2);
+        ctx.arc(beaconPt.x, beaconPt.y, Math.max(0.5, 13 * highlightReveal + 2), 0, Math.PI * 2);
         ctx.strokeStyle = beaconColor;
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -531,7 +531,7 @@ export const RhineMobiusStage: React.FC<RhineMobiusStageProps> = ({
     const start = performance.now();
 
     const step = (now: number) => {
-      const ratio = Math.min(1, (now - start) / duration);
+      const ratio = Math.max(0, Math.min(1, (now - start) / duration));
       const eased = 1 - Math.pow(1 - ratio, 3);
       redraw(0.15 + eased * 0.85);
       if (ratio < 1) {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Play, Sparkles, Star } from 'lucide-react';
+import { BookOpen, Copy, Play, Star } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../components/common/Badges';
 import { RichContent } from '../components/common/RichContent';
@@ -120,7 +120,7 @@ export const FavoritesPage: React.FC = () => {
                         color: 'var(--info)',
                       }}
                     >
-                      <Sparkles size={11} /> 问 Gemini
+                      <Copy size={11} /> 复制 Good Learning 提示词
                     </button>
                     <button
                       type="button"

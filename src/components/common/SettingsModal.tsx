@@ -352,26 +352,31 @@ export const SettingsModal: React.FC = () => {
             <div className="space-y-4">
               <div className="rhine-micro flex items-center gap-2 text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                 <Sparkles size={12} style={{ color: 'var(--info)' }} />
-                <span>01 Gemini AI 助教配置</span>
+                <span>01 Antigravity Good Learning / AI 解析配置</span>
                 <span className="h-[1px] flex-1" style={{ background: 'var(--border-subtle)' }} />
               </div>
 
               <div className="flex items-center justify-between gap-4 border-b pb-3" style={{ borderColor: 'var(--border-subtle)' }}>
                 <div>
-                  <div className="text-sm font-medium">点击「问 Gemini」按钮行为</div>
+                  <div className="text-sm font-medium">点击「复制 Good Learning 提示词」按钮行为</div>
                   <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    可选择站内弹窗（支持预览/直连 API）或一键复制直跳网页版
+                    默认一键复制适配 Antigravity 平板 good-learning skill 的分析提示词
                   </div>
                 </div>
                 <select
                   value={settings.geminiMode}
-                  onChange={(e) =>
-                    updateSettings({ geminiMode: e.target.value === 'web' ? 'web' : 'panel' })
-                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    updateSettings({
+                      geminiMode:
+                        v === 'web' ? 'web' : v === 'preview' ? 'preview' : 'good-learning',
+                    });
+                  }}
                   className="db-input px-2.5 py-1.5 text-xs"
                 >
-                  <option value="panel">打开助教面板 / 站内直连</option>
-                  <option value="web">直接复制并跳转网页版</option>
+                  <option value="good-learning">一键复制 Antigravity Good Learning 提示词（推荐）</option>
+                  <option value="preview">打开提示词预览 / Gemini API 面板</option>
+                  <option value="web">一键复制并跳转 Gemini 网页版</option>
                 </select>
               </div>
 

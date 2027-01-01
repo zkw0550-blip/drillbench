@@ -6,10 +6,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
   Timer,
   Trash2,
 } from 'lucide-react';
@@ -631,6 +631,7 @@ export const WrongBookPage: React.FC = () => {
                             askGemini({
                               question: q,
                               userAnswer: p.lastUserAnswer,
+                              mistakeReason: p.mistakeReason,
                               includeAnswer: true,
                               defaultPreset: 'mistake',
                             })
@@ -642,7 +643,7 @@ export const WrongBookPage: React.FC = () => {
                             color: 'var(--info)',
                           }}
                         >
-                          <Sparkles size={12} /> 问 Gemini 剖析错因
+                          <Copy size={12} /> 复制 Good Learning 错因提示词
                         </button>
                       </div>
                     </div>

@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BrainCircuit,
   CheckCircle2,
+  Copy,
   Pause,
   Play,
   RotateCcw,
   Send,
-  Sparkles,
   Timer,
   XCircle,
 } from 'lucide-react';
@@ -959,7 +959,7 @@ export const ExamPage: React.FC = () => {
                     color: 'var(--info)',
                   }}
                 >
-                  <Sparkles size={12} /> 问 Gemini
+                  <Copy size={12} /> 复制 Good Learning 提示词
                 </button>
                 <button
                   type="button"

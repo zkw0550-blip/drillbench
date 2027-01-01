@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildGeminiPrompt, callGeminiApi } from '../src/lib/gemini';
+import { buildGeminiPrompt, buildGoodLearningPrompt, callGeminiApi } from '../src/lib/gemini';
 import type { Question } from '../src/types';
 
 const SINGLE_Q: Question = {
@@ -87,6 +87,71 @@ describe('buildGeminiPrompt', () => {
 
     const summary = buildGeminiPrompt({ question: BOOL_Q, includeAnswer: true }, 'summary');
     expect(summary).toContain('核心结论');
+  });
+});
+
+describe('buildGoodLearningPrompt', () => {
+  it('generates an Antigravity good-learning skill prompt with mistake-book summary when wrong', () => {
+    const prompt = buildGoodLearningPrompt(
+      {
+        question: SINGLE_Q,
+        userAnswer: ['A'],
+        mistakeReason: 'concept',
+        includeAnswer: true,
+        defaultPreset: 'mistake',
+      },
+      'mistake',
+    );
+    expect(prompt).toContain('good-learning skill（good-learning 技能）');
+    expect(prompt).toContain('暂不导出 PDF');
+    expect(prompt).toContain('- 题型：单选题');
+    expect(prompt).toContain('- 科目：计算机网络');
+    expect(prompt).toContain('- 单元/章节：传输层');
+    expect(prompt).toContain('- 难度：中等');
+    expect(prompt).toContain('- 标签：#TCP');
+    expect(prompt).toContain('【题干】');
+    expect(prompt).toContain('【我的作答】A（作答错误）');
+    expect(prompt).toContain('【我标记的错因】概念混淆');
+    expect(prompt).toContain('【参考答案】B');
+    expect(prompt).toContain('【题库原解析】');
+    expect(prompt).toContain('不要替我编造错因');
+    expect(prompt).toContain('原题出处：');
+    expect(prompt).toContain('具体错步与错因：');
+  });
+
+  it('marks correct answer accurately and supports guided hint mode without leaking answer', () => {
+    const correctPrompt = buildGoodLearningPrompt(
+      {
+        question: SINGLE_Q,
+        userAnswer: ['B'],
+        includeAnswer: true,
+        defaultPreset: 'summary',
+      },
+      'summary',
+    );
+    expect(correctPrompt).toContain('【我的作答】B（作答正确）');
+    expect(correctPrompt).toContain('考点速记卡片');
+
+    const guidedPrompt = buildGoodLearningPrompt({
+      question: SINGLE_Q,
+      includeAnswer: false,
+      defaultPreset: 'explain',
+    });
+    expect(guidedPrompt).not.toContain('【参考答案】');
+    expect(guidedPrompt).not.toContain('【题库原解析】');
+    expect(guidedPrompt).toContain('我尚未查看参考答案');
+    expect(guidedPrompt).toContain('复习结论');
+  });
+
+  it('formats boolean questions in Chinese for good-learning analysis', () => {
+    const prompt = buildGoodLearningPrompt(
+      { question: BOOL_Q, userAnswer: ['A'], includeAnswer: true },
+      'explain',
+    );
+    expect(prompt).toContain('- 题型：判断题');
+    expect(prompt).toContain('【我的作答】正确（作答错误）');
+    expect(prompt).toContain('【参考答案】错误');
+    expect(prompt).toContain('举一反三（复做验证）');
   });
 });
 

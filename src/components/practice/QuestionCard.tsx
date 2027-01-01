@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Edit3,
   Eye,
   EyeOff,
@@ -13,7 +15,6 @@ import {
   PenTool,
   Plus,
   RotateCcw,
-  Sparkles,
   Star,
   Trash2,
   XCircle,
@@ -64,7 +65,7 @@ export interface QuestionCardProps {
   onEditQuestion?: () => void;
   onDeleteQuestion?: () => void | Promise<void>;
   onGradeSRS?: (rating: SRSRating) => void;
-  onAskGemini?: () => void;
+  onAskGemini?: () => void | Promise<boolean>;
   onPrev?: () => void;
   onNext?: () => void;
   onlyExplainMode?: boolean;
@@ -122,12 +123,41 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   const [sketchEditing, setSketchEditing] = useState(false);
   const [sketchVisible, setSketchVisible] = useState(true);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleAskGoodLearning = async () => {
+    if (!onAskGemini) return;
+    const ok = await onAskGemini();
+    if (ok !== false) {
+      setPromptCopied(true);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setPromptCopied(false);
+        copiedTimerRef.current = null;
+      }, 2000);
+    }
+  };
 
   useEffect(() => {
     setShowContrastManual(false);
     setSketchEditing(false);
     setFontMenuOpen(false);
     setDeleteConfirmOpen(false);
+    setPromptCopied(false);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
     if (
       document.activeElement instanceof HTMLElement &&
       !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)
@@ -369,20 +399,20 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           {mode !== 'exam' && onAskGemini && (
             <button
               type="button"
-              onClick={onAskGemini}
+              onClick={() => void handleAskGoodLearning()}
               className={cn(
                 'flex h-8 items-center gap-1 rounded-[3px] border px-2 text-xs font-medium transition-colors hover:opacity-90',
                 cyberMode && 'cyber-ai-btn',
               )}
               style={{
-                borderColor: 'var(--info)',
-                background: 'var(--info-soft)',
-                color: 'var(--info)',
+                borderColor: promptCopied ? 'var(--success)' : 'var(--info)',
+                background: promptCopied ? 'var(--success-soft)' : 'var(--info-soft)',
+                color: promptCopied ? 'var(--success)' : 'var(--info)',
               }}
-              title="发给 Gemini AI 助教解析 (G)"
+              title="复制 Good Learning 提示词，粘贴到 Antigravity 分析本题 (G)"
             >
-              <Sparkles size={13} />
-              <span className="hidden sm:inline">问 Gemini</span>
+              {promptCopied ? <Check size={13} /> : <Copy size={13} />}
+              <span className="hidden sm:inline">{promptCopied ? '已复制' : 'Good Learning'}</span>
             </button>
           )}
           {mode === 'exam' && onToggleFlag && (
@@ -942,15 +972,17 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={onAskGemini}
+                  onClick={() => void handleAskGoodLearning()}
                   className="flex items-center gap-1.5 rounded-[3px] border px-3 py-1.5 text-xs font-medium transition-colors hover:opacity-90"
                   style={{
-                    borderColor: 'var(--info)',
-                    background: 'var(--info-soft)',
-                    color: 'var(--info)',
+                    borderColor: promptCopied ? 'var(--success)' : 'var(--info)',
+                    background: promptCopied ? 'var(--success-soft)' : 'var(--info-soft)',
+                    color: promptCopied ? 'var(--success)' : 'var(--info)',
                   }}
+                  title="复制提示词，粘贴到 Antigravity 使用 good-learning skill 深度分析本题 (G)"
                 >
-                  <Sparkles size={13} /> 让 Gemini 深度剖析本题
+                  {promptCopied ? <Check size={13} /> : <Copy size={13} />}{' '}
+                  {promptCopied ? '已复制，去 Antigravity 粘贴' : '复制 Good Learning 解析提示词'}
                 </button>
               </div>
             )}

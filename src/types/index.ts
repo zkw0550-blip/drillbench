@@ -119,7 +119,7 @@ export interface DailyActivity {
   studySeconds: number;
 }
 
-export type GeminiMode = 'panel' | 'web';
+export type GeminiMode = 'good-learning' | 'preview' | 'web';
 
 export type RhineAccentId = 'orange' | 'amber' | 'teal' | 'blue' | 'emerald';
 export type RhineBgPattern = 'grid' | 'diagonal' | 'horizon' | 'isometric' | 'minimal';
