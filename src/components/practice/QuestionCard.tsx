@@ -39,6 +39,7 @@ import {
   MISTAKE_REASON_LIST,
 } from '../../lib/mistakeInsights';
 import { extractTextbookRef, stripLeadingTextbookTag } from '../../lib/textbookRef';
+import { RHINE_THEME_MODES } from '../../lib/rhineTheme';
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe';
 import { cn } from '../../lib/utils';
 import { DifficultyBadge, formatAnswerDisplay, TypeBadge } from '../common/Badges';
@@ -196,7 +197,10 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   const autoExpandConfusion = Boolean(evalRes && !evalRes.isCorrect && matchedConfusion.length > 0);
   const showConfusionPanel = autoExpandConfusion || showContrastManual;
   const swipeHandlers = useHorizontalSwipe({
-    enabled: Boolean(swipeEnabled && (onPrev || onNext)),
+    enabled: Boolean(
+      swipeEnabled && !sketchEditing && !deleteConfirmOpen && !fontMenuOpen && (onPrev || onNext),
+    ),
+    global: true,
     onSwipeLeft: () => {
       if (onNext && index < total - 1) onNext();
     },
@@ -204,12 +208,12 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       if (onPrev && index > 0) onPrev();
     },
   });
+  void swipeHandlers;
 
   return (
     <div
       className="db-card flex flex-col overflow-hidden"
-      onTouchStart={swipeHandlers.onTouchStart}
-      onTouchEnd={swipeHandlers.onTouchEnd}
+      data-sketch-editing={sketchEditing ? 'true' : undefined}
     >
       {cyberMode && <div className="cyber-card-topbar" />}
       {/* Header Meta */}
@@ -277,7 +281,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             </button>
             {fontMenuOpen && (
               <div
-                className="absolute top-9 right-0 z-30 w-52 space-y-2.5 rounded-md border p-3 shadow-xl"
+                className="absolute top-9 left-0 z-30 w-52 space-y-2.5 rounded-md border p-3 shadow-xl lg:right-0 lg:left-auto"
                 style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
               >
                 <div>
@@ -338,6 +342,37 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                           }}
                         >
                           {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="mb-1 text-[10px] font-semibold" style={{ color: 'var(--text-muted)' }}>
+                    阅读主题（含护眼）
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {RHINE_THEME_MODES.map((m) => {
+                      const active = readerSettings.theme === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            updateSettings({
+                              theme: m.id,
+                              ...(m.eyeCare ? { cyberPracticeMode: false } : {}),
+                            })
+                          }
+                          title={m.description}
+                          className="rounded-[2px] border py-1 text-[11px] font-semibold"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                            color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {m.short}
                         </button>
                       );
                     })}
@@ -1052,7 +1087,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 className="rhine-micro text-[9px] lg:hidden"
                 style={{ color: 'var(--text-muted)' }}
               >
-                ← 左右滑动切题 →
+                ← 全屏左右滑动切题 →
               </span>
             ) : cyberMode ? (
               <span

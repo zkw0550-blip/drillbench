@@ -18,6 +18,8 @@ import { useApp } from '../store/AppContext';
 import {
   BUILTIN_CONFUSION_PAIRS,
   createSampleConfusionPair,
+  findQuestionsForConfusionPair,
+  findQuestionsForConfusionPairs,
   MISTAKE_REASON_LIST,
   MISTAKE_REASON_MAP,
 } from '../lib/mistakeInsights';
@@ -58,6 +60,45 @@ export const WrongBookPage: React.FC = () => {
   const [termB, setTermB] = useState('');
   const [diffSummary, setDiffSummary] = useState('');
   const [linkedQuestionId, setLinkedQuestionId] = useState<string | null>(null);
+  const [selectedPairIds, setSelectedPairIds] = useState<string[]>([]);
+
+  const savedPairMatches = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const pair of confusionPairs) {
+      map[pair.id] = findQuestionsForConfusionPair(pair, questions).map((q) => q.id);
+    }
+    return map;
+  }, [confusionPairs, questions]);
+
+  const activeTargetPairs = useMemo(
+    () =>
+      selectedPairIds.length > 0
+        ? confusionPairs.filter((p) => selectedPairIds.includes(p.id))
+        : confusionPairs,
+    [confusionPairs, selectedPairIds],
+  );
+
+  const savedDrillSummary = useMemo(
+    () => findQuestionsForConfusionPairs(activeTargetPairs, questions),
+    [activeTargetPairs, questions],
+  );
+
+  const autoMatchedBuiltins = useMemo(() => {
+    const savedKeys = new Set(
+      confusionPairs.map((p) => `${p.termA.trim().toLowerCase()}||${p.termB.trim().toLowerCase()}`),
+    );
+    return BUILTIN_CONFUSION_PAIRS.filter(
+      (bp) => !savedKeys.has(`${bp.termA.trim().toLowerCase()}||${bp.termB.trim().toLowerCase()}`),
+    )
+      .map((bp) => ({
+        bp,
+        matchedIds: findQuestionsForConfusionPair(
+          { id: bp.id, termA: bp.termA, termB: bp.termB, questionIds: [] },
+          questions,
+        ).map((q) => q.id),
+      }))
+      .filter((x) => x.matchedIds.length > 0);
+  }, [confusionPairs, questions]);
 
   const reasonCounts = useMemo(() => {
     const counts: Record<MistakeReason | 'untagged', number> = {
@@ -329,6 +370,71 @@ export const WrongBookPage: React.FC = () => {
       {/* Tab: Confusable Concept Contrast Cards */}
       {tab === 'contrast' ? (
         <div className="space-y-4">
+          {confusionPairs.length > 0 && (
+            <div
+              className="db-card flex flex-wrap items-center justify-between gap-3 border-l-[3px] p-4"
+              style={{ borderLeftColor: 'var(--info)', background: 'var(--info-soft)' }}
+            >
+              <div className="space-y-0.5 text-xs">
+                <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                  易混概念专项辨析训练
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  {selectedPairIds.length > 0
+                    ? `已勾选 ${activeTargetPairs.length} 组对照卡`
+                    : `已汇总全部 ${confusionPairs.length} 组已收录对照卡`}
+                  ，在当前题库中自动匹配到{' '}
+                  <strong className="font-mono-code" style={{ color: 'var(--info)' }}>
+                    {savedDrillSummary.questionIds.length}
+                  </strong>{' '}
+                  道关联题
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedPairIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPairIds([])}
+                    className="db-btn-ghost px-2.5 py-1.5 text-xs"
+                  >
+                    取消勾选
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savedDrillSummary.questionIds.length === 0}
+                  onClick={() =>
+                    launchSession({
+                      target: 'exam',
+                      questionIds: savedDrillSummary.questionIds,
+                      label: '易混概念专项模拟卷',
+                    })
+                  }
+                  className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                  style={{ background: 'var(--bg-surface)' }}
+                >
+                  <Timer size={13} /> 生成辨析模拟卷
+                </button>
+                <button
+                  type="button"
+                  disabled={savedDrillSummary.questionIds.length === 0}
+                  onClick={() =>
+                    launchSession({
+                      target: 'practice',
+                      questionIds: savedDrillSummary.questionIds,
+                      order: 'random',
+                      autoStart: true,
+                      label: '易混概念专项辨析',
+                    })
+                  }
+                  className="db-btn-primary flex items-center gap-1.5 px-4 py-1.5 text-xs"
+                >
+                  <Play size={13} /> 开始易混专项练习 ({savedDrillSummary.questionIds.length})
+                </button>
+              </div>
+            </div>
+          )}
+
           <form onSubmit={handleCreateContrast} className="db-card space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold">
@@ -436,18 +542,35 @@ export const WrongBookPage: React.FC = () => {
 
           {confusionPairs.length === 0 ? (
             <div className="db-card py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-              还没有易混淆对照卡。答错「概念混淆」类题目后，可在此把一对易混词归档对比。
+              还没有易混淆对照卡。答错「概念混淆」类题目后，可在此把一对易混词归档对比，或直接从下方自动命中的内置概念开始专项练习。
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {confusionPairs.map((pair) => {
-                const validQIds = pair.questionIds.filter((id) =>
-                  questions.some((q) => q.id === id),
-                );
+                const matchedIds = savedPairMatches[pair.id] ?? [];
+                const checked = selectedPairIds.includes(pair.id);
                 return (
-                  <div key={pair.id} className="db-card flex flex-col justify-between gap-3 p-4">
+                  <div
+                    key={pair.id}
+                    className="db-card flex flex-col justify-between gap-3 p-4"
+                    style={checked ? { borderColor: 'var(--info)' } : undefined}
+                  >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
+                        <label className="mt-1 flex cursor-pointer items-center" title="纳入顶部批量专项练习">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedPairIds((prev) =>
+                                prev.includes(pair.id)
+                                  ? prev.filter((id) => id !== pair.id)
+                                  : [...prev, pair.id],
+                              )
+                            }
+                            className="h-3.5 w-3.5 accent-[var(--info)]"
+                          />
+                        </label>
                         <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold">
                           <span
                             className="truncate rounded-[2px] border px-2 py-1 text-center"
@@ -473,7 +596,10 @@ export const WrongBookPage: React.FC = () => {
                         </div>
                         <button
                           type="button"
-                          onClick={() => deleteConfusionPair(pair.id)}
+                          onClick={() => {
+                            setSelectedPairIds((prev) => prev.filter((id) => id !== pair.id));
+                            deleteConfusionPair(pair.id);
+                          }}
                           className="rounded p-1 hover:bg-[var(--bg-hover)]"
                           style={{ color: 'var(--text-muted)' }}
                           title="删除对照卡"
@@ -485,27 +611,112 @@ export const WrongBookPage: React.FC = () => {
                         {pair.diffSummary || '（未填写区分要点）'}
                       </p>
                     </div>
-                    {validQIds.length > 0 && (
-                      <div className="flex items-center justify-end border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            launchSession({
-                              target: 'practice',
-                              questionIds: validQIds,
-                              autoStart: true,
-                              label: `对照练习：${pair.termA} vs ${pair.termB}`,
-                            })
-                          }
-                          className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-[11px]"
-                        >
-                          <Play size={11} /> 练关联题 ({validQIds.length})
-                        </button>
-                      </div>
-                    )}
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <span className="font-mono-code text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        匹配 {matchedIds.length} 题
+                      </span>
+                      {matchedIds.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              launchSession({
+                                target: 'recite',
+                                questionIds: matchedIds,
+                                label: `辨析速览：${pair.termA} vs ${pair.termB}`,
+                              })
+                            }
+                            className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-[11px]"
+                          >
+                            <BookOpen size={11} /> 速览
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              launchSession({
+                                target: 'practice',
+                                questionIds: matchedIds,
+                                order: 'random',
+                                autoStart: true,
+                                label: `对照练习：${pair.termA} vs ${pair.termB}`,
+                              })
+                            }
+                            className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                          >
+                            <Play size={11} /> 专项练习 ({matchedIds.length})
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {autoMatchedBuiltins.length > 0 && (
+            <div className="space-y-2.5 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  题库自动命中的内置易混概念（{autoMatchedBuiltins.length} 组）
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  无需手动收录，可直接抽题辨析
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+                {autoMatchedBuiltins.map(({ bp, matchedIds }) => (
+                  <div
+                    key={bp.id}
+                    className="db-card flex flex-wrap items-center justify-between gap-2 p-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                        {bp.termA} <span style={{ color: 'var(--text-muted)' }}>vs</span> {bp.termB}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                        {bp.diffSummary}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addConfusionPair({
+                            termA: bp.termA,
+                            termB: bp.termB,
+                            diffSummary: bp.diffSummary,
+                            questionIds: matchedIds,
+                          });
+                        }}
+                        className="db-btn-ghost px-2 py-1 text-[11px]"
+                      >
+                        收录
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          launchSession({
+                            target: 'practice',
+                            questionIds: matchedIds,
+                            order: 'random',
+                            autoStart: true,
+                            label: `易混辨析：${bp.termA} vs ${bp.termB}`,
+                          })
+                        }
+                        className="db-btn-ghost flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold"
+                        style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                      >
+                        <Play size={11} /> 直接练 ({matchedIds.length})
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

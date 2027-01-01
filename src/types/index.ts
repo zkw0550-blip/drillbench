@@ -119,6 +119,8 @@ export interface DailyActivity {
   studySeconds: number;
 }
 
+export type AppTheme = 'light' | 'dark' | 'sepia' | 'night-warm';
+
 export type GeminiMode = 'good-learning' | 'preview' | 'web';
 
 export type RhineAccentId = 'orange' | 'amber' | 'teal' | 'blue' | 'emerald';
@@ -127,7 +129,7 @@ export type BootSplashMode = 'session' | 'always' | 'off';
 export type BootSplashStyle = 'mobius' | 'rhine-os';
 
 export interface AppSettings {
-  theme: 'dark' | 'light';
+  theme: AppTheme;
   accentColor: RhineAccentId;
   bgPattern: RhineBgPattern;
   showWatermark: boolean;

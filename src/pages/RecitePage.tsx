@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, FileText, X } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, FileText, Layers, X } from 'lucide-react';
 import type { Difficulty, QuestionType } from '../types';
 import { useApp } from '../store/AppContext';
 import { getChaptersForScope } from '../lib/rhineArchive';
 import { AnswerSheet, type SheetItem } from '../components/practice/AnswerSheet';
 import { MobileAnswerSheetBar } from '../components/practice/MobileAnswerSheetBar';
 import { QuestionCard } from '../components/practice/QuestionCard';
+import { KnowledgeFlashcardDeck } from '../components/recite/KnowledgeFlashcardDeck';
 
 export const RecitePage: React.FC = () => {
   const {
@@ -36,6 +37,7 @@ export const RecitePage: React.FC = () => {
   const [scope, setScope] = useState<'all' | 'wrong' | 'bookmarked'>('all');
   const [customIds, setCustomIds] = useState<string[] | null>(null);
 
+  const [viewMode, setViewMode] = useState<'recite' | 'flashcard'>('recite');
   const [maskAnswers, setMaskAnswers] = useState(settings.reciteMaskByDefault);
   const [onlyExplain, setOnlyExplain] = useState(false);
   const [index, setIndex] = useState(0);
@@ -109,9 +111,9 @@ export const RecitePage: React.FC = () => {
     });
   };
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (recite mode only; flashcard deck handles its own shortcuts)
   useEffect(() => {
-    if (!currentQ || !settings.shortcutsEnabled) return;
+    if (viewMode !== 'recite' || !currentQ || !settings.shortcutsEnabled) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -165,34 +167,73 @@ export const RecitePage: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold">背题 / 考前速刷模式</h1>
+          <h1 className="text-lg font-bold">
+            {viewMode === 'flashcard' ? '知识点卡片模式' : '背题 / 考前速刷模式'}
+          </h1>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            直接展示答案与解析，按 <kbd>Space</kbd> 遮罩自检，<kbd>←</kbd>/<kbd>→</kbd> 快速翻阅
+            {viewMode === 'flashcard'
+              ? '自动提炼解析核心要点为正反面卡片，点击翻转 / Space 翻面 / 全屏左右滑动切卡'
+              : (
+                <>
+                  直接展示答案与解析，按 <kbd>Space</kbd> 遮罩自检，<kbd>←</kbd>/<kbd>→</kbd> 快速翻阅
+                </>
+              )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMaskAnswers((v) => !v);
-              setRevealedIds(new Set());
-            }}
-            className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            style={maskAnswers ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+          <div
+            className="flex items-center rounded-md border p-0.5 text-xs"
+            style={{ borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}
           >
-            {maskAnswers ? <EyeOff size={14} /> : <Eye size={14} />}
-            {maskAnswers ? '遮罩自检中' : '遮罩答案'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setOnlyExplain((v) => !v)}
-            className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            style={onlyExplain ? { borderColor: 'var(--info)', color: 'var(--info)' } : undefined}
-          >
-            <FileText size={14} />
-            {onlyExplain ? '恢复显示选项' : '仅看题干与解析'}
-          </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('recite')}
+              className="rounded px-2.5 py-1 font-medium transition-colors"
+              style={{
+                background: viewMode === 'recite' ? 'var(--bg-surface)' : 'transparent',
+                color: viewMode === 'recite' ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+            >
+              逐题背诵
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('flashcard')}
+              className="flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors"
+              style={{
+                background: viewMode === 'flashcard' ? 'var(--bg-surface)' : 'transparent',
+                color: viewMode === 'flashcard' ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+            >
+              <Layers size={12} /> 知识点卡片
+            </button>
+          </div>
+          {viewMode === 'recite' && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setMaskAnswers((v) => !v);
+                  setRevealedIds(new Set());
+                }}
+                className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                style={maskAnswers ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+              >
+                {maskAnswers ? <EyeOff size={14} /> : <Eye size={14} />}
+                {maskAnswers ? '遮罩自检中' : '遮罩答案'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyExplain((v) => !v)}
+                className="db-btn-ghost flex items-center gap-1.5 px-3 py-1.5 text-xs"
+                style={onlyExplain ? { borderColor: 'var(--info)', color: 'var(--info)' } : undefined}
+              >
+                <FileText size={14} />
+                {onlyExplain ? '恢复显示选项' : '仅看题干与解析'}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -392,7 +433,28 @@ export const RecitePage: React.FC = () => {
         </div>
       )}
 
-      {currentQ ? (
+      {viewMode === 'flashcard' ? (
+        <KnowledgeFlashcardDeck
+          questions={list}
+          progressMap={progressMap}
+          swipeEnabled={settings.swipeNavEnabled}
+          shortcutsEnabled={settings.shortcutsEnabled}
+          onToggleBookmark={toggleBookmark}
+          onToggleWrongBook={(id) => {
+            const cur = Boolean(progressMap[id]?.inWrongBook);
+            setWrongBookStatus(id, !cur);
+            notify(!cur ? '已加入错题本' : '已移出错题本', 'info');
+          }}
+          onAskGoodLearning={(q, includeAnswer) =>
+            askGemini({
+              question: q,
+              includeAnswer,
+              defaultPreset: 'explain',
+            })
+          }
+          notify={notify}
+        />
+      ) : currentQ ? (
         <div className="grid grid-cols-1 gap-4 pb-20 lg:grid-cols-[1fr_250px] lg:pb-0">
           <QuestionCard
             question={currentQ}
@@ -401,6 +463,7 @@ export const RecitePage: React.FC = () => {
             total={list.length}
             mode="recite"
             cyberMode={settings.cyberPracticeMode}
+            swipeEnabled={settings.swipeNavEnabled}
             selectedAnswer={[]}
             revealed={isRevealed}
             onlyExplainMode={onlyExplain}

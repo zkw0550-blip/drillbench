@@ -9,7 +9,12 @@ import type {
   ReaderLineHeight,
   SessionRecord,
 } from '../types';
-import { DEFAULT_RHINE_APPEARANCE, normalizeThemeSettings } from './rhineTheme';
+import {
+  DEFAULT_RHINE_APPEARANCE,
+  getThemeColorMeta,
+  isValidAppTheme,
+  normalizeThemeSettings,
+} from './rhineTheme';
 
 const DB_NAME = 'drillbench_db';
 const AUX_DB_NAME = 'drillbench_aux_db';
@@ -682,8 +687,11 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<AppSettings>) : {};
-    const theme: 'dark' | 'light' =
-      savedTheme === 'light' || parsed.theme === 'light' ? 'light' : 'dark';
+    const theme = isValidAppTheme(parsed.theme)
+      ? parsed.theme
+      : isValidAppTheme(savedTheme)
+        ? savedTheme
+        : 'light';
     return {
       theme,
       ...normalizeThemeSettings(parsed),
@@ -790,6 +798,10 @@ export function saveSettings(settings: AppSettings): void {
     document.documentElement.dataset.cyberIntensity = settings.cyberIntensity;
     document.documentElement.dataset.fontScale = settings.readerFontScale;
     document.documentElement.dataset.lineHeight = settings.readerLineHeight;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', getThemeColorMeta(settings.theme));
+    }
   } catch {
     // ignore storage quota errors
   }

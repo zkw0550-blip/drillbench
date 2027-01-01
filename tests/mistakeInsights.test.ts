@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_CONFUSION_PAIRS,
   createSampleConfusionPair,
+  extractSearchTerms,
+  findQuestionsForConfusionPair,
+  findQuestionsForConfusionPairs,
   matchConfusionPairsForQuestion,
   MISTAKE_REASON_LIST,
   MISTAKE_REASON_MAP,
   sanitizeConfusionPairs,
 } from '../src/lib/mistakeInsights';
+import type { Question } from '../src/types';
 
 describe('mistakeInsights', () => {
   it('defines four distinct mistake causes with metadata', () => {
@@ -81,5 +85,78 @@ describe('mistakeInsights', () => {
     expect(userHits[0].pair.id).toBe('u1');
     // Built-in duplicate should not also appear
     expect(userHits.filter((h) => h.pair.termA.includes('人格'))).toHaveLength(1);
+  });
+
+  it('finds and deduplicates questions matching saved or split confusable concept pairs', () => {
+    expect(extractSearchTerms('正强化 / 负强化（Reinforcement）')).toEqual([
+      '正强化',
+      '负强化',
+    ]);
+
+    const bank: Question[] = [
+      {
+        id: 'q1',
+        type: 'single',
+        subject: '医学心理学',
+        chapter: '学习理论',
+        tags: [],
+        difficulty: 'easy',
+        stem: '撤除厌恶刺激以增加行为频率属于？',
+        options: [{ key: 'A', text: '负强化' }],
+        answer: ['A'],
+        explanation: '',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: 'q2',
+        type: 'single',
+        subject: '医学心理学',
+        chapter: '人格',
+        tags: [],
+        difficulty: 'medium',
+        stem: '以下哪项体现了惩罚与消退的区别？',
+        options: [{ key: 'A', text: '减少行为' }],
+        answer: ['A'],
+        explanation: '',
+        createdAt: 2,
+        updatedAt: 2,
+      },
+      {
+        id: 'q3',
+        type: 'single',
+        subject: '算法',
+        chapter: '查找',
+        tags: [],
+        difficulty: 'easy',
+        stem: '无关题目',
+        options: [{ key: 'A', text: '无关' }],
+        answer: ['A'],
+        explanation: '',
+        createdAt: 3,
+        updatedAt: 3,
+      },
+    ];
+
+    const pairA = {
+      id: 'p_reinf',
+      termA: '正强化 / 负强化',
+      termB: '惩罚（Punishment）',
+      questionIds: [],
+    };
+    const pairB = {
+      id: 'p_manual',
+      termA: '特殊词甲',
+      termB: '特殊词乙',
+      questionIds: ['q1', 'q3'],
+    };
+
+    const matchedA = findQuestionsForConfusionPair(pairA, bank);
+    expect(matchedA.map((q) => q.id)).toEqual(['q1', 'q2']);
+
+    const summary = findQuestionsForConfusionPairs([pairA, pairB], bank);
+    expect(summary.perPairCount.p_reinf).toBe(2);
+    expect(summary.perPairCount.p_manual).toBe(2);
+    expect(summary.questionIds.sort()).toEqual(['q1', 'q2', 'q3']);
   });
 });

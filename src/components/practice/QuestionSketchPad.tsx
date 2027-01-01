@@ -200,6 +200,7 @@ export const QuestionSketchPad: React.FC<QuestionSketchPadProps> = ({
     <>
       <canvas
         ref={canvasRef}
+        data-no-swipe="true"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
@@ -213,6 +214,7 @@ export const QuestionSketchPad: React.FC<QuestionSketchPadProps> = ({
 
       {editing && (
         <div
+          data-no-swipe="true"
           className="sticky top-[62px] z-20 mx-auto mb-2 flex w-fit flex-wrap items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-lg"
           style={{
             borderColor: 'var(--accent)',

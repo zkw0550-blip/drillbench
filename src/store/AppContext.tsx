@@ -566,22 +566,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
-      const next = { ...prev, ...patch };
+      const next: AppSettings = { ...prev, ...patch };
+      if (
+        patch.theme &&
+        (patch.theme === 'sepia' || patch.theme === 'night-warm') &&
+        patch.cyberPracticeMode === undefined
+      ) {
+        next.cyberPracticeMode = false;
+      }
       saveSettings(next);
       return next;
     });
   }, []);
 
   const toggleTheme = useCallback(() => {
+    const order: AppSettings['theme'][] = ['light', 'sepia', 'night-warm', 'dark'];
+    const labels: Record<AppSettings['theme'], string> = {
+      light: '实验室白',
+      sepia: '护眼暖纸（已关闭赛博霓虹）',
+      'night-warm': '暖夜护眼（已关闭赛博霓虹）',
+      dark: '孤星暗室',
+    };
+    const cur = settingsRef.current.theme;
+    const nextTheme = order[(order.indexOf(cur) + 1) % order.length];
+    const disableCyber = nextTheme === 'sepia' || nextTheme === 'night-warm';
     setSettings((prev) => {
       const next: AppSettings = {
         ...prev,
-        theme: prev.theme === 'dark' ? 'light' : 'dark',
+        theme: nextTheme,
+        ...(disableCyber ? { cyberPracticeMode: false } : {}),
       };
       saveSettings(next);
       return next;
     });
-  }, []);
+    notify(`已切换主题：${labels[nextTheme]}`, 'info');
+  }, [notify]);
 
   // ==================== Bank Mutations ====================
 

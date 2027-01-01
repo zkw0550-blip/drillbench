@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Moon, RotateCcw, Sun, X } from 'lucide-react';
+import { BookOpen, Eye, Moon, RotateCcw, Sun, X } from 'lucide-react';
 import type { RhineBgPattern } from '../../types';
 import { useSettings, useUI } from '../../store/AppContext';
 import {
@@ -7,6 +7,7 @@ import {
   resetAppearancePatch,
   RHINE_ACCENT_PRESETS,
   RHINE_BG_PATTERNS,
+  RHINE_THEME_MODES,
 } from '../../lib/rhineTheme';
 
 export const RhineThemeConsole: React.FC = () => {
@@ -90,7 +91,10 @@ export const RhineThemeConsole: React.FC = () => {
               </div>
               <div className="grid grid-cols-5 gap-2">
                 {RHINE_ACCENT_PRESETS.map((preset) => {
-                  const swatch = settings.theme === 'dark' ? preset.swatchDark : preset.swatchLight;
+                  const swatch =
+                    settings.theme === 'dark' || settings.theme === 'night-warm'
+                      ? preset.swatchDark
+                      : preset.swatchLight;
                   const active = settings.accentColor === preset.id;
                   return (
                     <button
@@ -117,32 +121,43 @@ export const RhineThemeConsole: React.FC = () => {
               </div>
             </div>
 
-            {/* Light / Dark Mode Switch */}
+            {/* 4-Mode Theme Switch (incl. Eye-Care Warm Paper & Warm Night) */}
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => updateSettings({ theme: 'light' })}
-                className="flex items-center justify-center gap-1.5 rounded-[2px] border py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  borderColor: settings.theme === 'light' ? 'var(--accent)' : 'var(--border)',
-                  background: settings.theme === 'light' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                  color: settings.theme === 'light' ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                <Sun size={13} /> 实验室白
-              </button>
-              <button
-                type="button"
-                onClick={() => updateSettings({ theme: 'dark' })}
-                className="flex items-center justify-center gap-1.5 rounded-[2px] border py-1.5 text-xs font-medium transition-colors"
-                style={{
-                  borderColor: settings.theme === 'dark' ? 'var(--accent)' : 'var(--border)',
-                  background: settings.theme === 'dark' ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                  color: settings.theme === 'dark' ? 'var(--accent)' : 'var(--text-secondary)',
-                }}
-              >
-                <Moon size={13} /> 孤星暗室
-              </button>
+              {RHINE_THEME_MODES.map((m) => {
+                const active = settings.theme === m.id;
+                const Icon =
+                  m.id === 'light'
+                    ? Sun
+                    : m.id === 'sepia'
+                      ? BookOpen
+                      : m.id === 'night-warm'
+                        ? Eye
+                        : Moon;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      updateSettings({
+                        theme: m.id,
+                        ...(m.eyeCare ? { cyberPracticeMode: false } : {}),
+                      });
+                      if (m.eyeCare && settings.cyberPracticeMode) {
+                        notify(`已切换为「${m.label}」，并自动关闭赛博霓虹覆盖`, 'info');
+                      }
+                    }}
+                    title={m.description}
+                    className="flex items-center justify-center gap-1.5 rounded-[2px] border py-1.5 text-xs font-medium transition-colors"
+                    style={{
+                      borderColor: active ? 'var(--accent)' : 'var(--border)',
+                      background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Icon size={13} /> {m.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Background Pattern Selector */}

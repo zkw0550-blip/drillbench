@@ -787,7 +787,7 @@ export const DashboardPage: React.FC = () => {
               <div className="relative flex-1 min-h-0">
                 <RhineMobiusStage
                   variant="dashboard"
-                  theme={settings.theme}
+                  theme={settings.theme === 'dark' || settings.theme === 'night-warm' ? 'dark' : 'light'}
                   cyberMode={isCyber}
                   sectors={sectors}
                   selectedId={activeSector?.id ?? null}
@@ -985,7 +985,7 @@ export const DashboardPage: React.FC = () => {
               <div className="relative flex-1 min-h-0">
                 <Suspense fallback={null}>
                   <RhineDnaHelixStage
-                    theme={settings.theme}
+                    theme={settings.theme === 'dark' || settings.theme === 'night-warm' ? 'dark' : 'light'}
                     cyberMode={isCyber}
                     nodes={matrix.slices}
                     selectedId={activeSlice?.id ?? null}

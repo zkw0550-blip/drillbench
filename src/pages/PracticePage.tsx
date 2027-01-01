@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, Cpu, Flame, Gauge, History, Play, RotateCcw, Shuffle, Target, Trash2, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, ChevronDown, Cpu, Flame, Gauge, History, Play, RotateCcw, Shuffle, Target, Trash2, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import type { CyberIntensity, Difficulty, QuestionType, SRSRating } from '../types';
 import { useApp } from '../store/AppContext';
 import { emitCyberFx, getCyberHeatTier, playCyberSfx } from '../lib/cyberFx';
 import { computeChapterMastery, getWeakChapterQuestionIds } from '../lib/scoring';
+import { BUILTIN_CONFUSION_PAIRS, findQuestionsForConfusionPairs } from '../lib/mistakeInsights';
 import { getChaptersForScope } from '../lib/rhineArchive';
 import {
   type ActivePracticeSession,
@@ -240,7 +241,10 @@ export const PracticePage: React.FC = () => {
     if (intent.questionIds && intent.questionIds.length > 0) {
       const idOrder = intent.questionIds;
       const available = new Set(questions.map((q) => q.id));
-      const ids = idOrder.filter((id) => available.has(id));
+      let ids = idOrder.filter((id) => available.has(id));
+      if (intent.order === 'random') {
+        ids = shuffleArray(ids);
+      }
       startSessionWithIds(
         ids,
         intent.label || '定向练习',
@@ -743,6 +747,20 @@ export const PracticePage: React.FC = () => {
     notify(next ? '赛博朋克合成音效已开启' : '赛博朋克合成音效已静音', 'info');
   };
 
+  const confusionDrillIds = useMemo(() => {
+    if (active) return [];
+    const sourcePairs =
+      confusionPairs.length > 0
+        ? confusionPairs
+        : BUILTIN_CONFUSION_PAIRS.map((bp) => ({
+            id: bp.id,
+            termA: bp.termA,
+            termB: bp.termB,
+            questionIds: [] as string[],
+          }));
+    return findQuestionsForConfusionPairs(sourcePairs, questions).questionIds;
+  }, [active, confusionPairs, questions]);
+
   if (!active) {
     const draftAnsweredCount = pausedDraft
       ? pausedDraft.queueIds.filter((id) => Boolean(pausedDraft.snapshots[id]?.submitted)).length
@@ -1131,6 +1149,21 @@ export const PracticePage: React.FC = () => {
                   style={{ borderColor: 'var(--hard)', color: 'var(--hard)' }}
                 >
                   <Target size={14} /> 只刷薄弱章节 ({weakChapterQuestionIds.length})
+                </button>
+              )}
+              {confusionDrillIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    startSessionWithIds(
+                      shuffleArray(confusionDrillIds),
+                      '易混概念专项练习',
+                    )
+                  }
+                  className="db-btn-ghost flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                  style={{ borderColor: 'var(--info)', color: 'var(--info)' }}
+                >
+                  <ArrowLeftRight size={14} /> 易混概念专项 ({confusionDrillIds.length})
                 </button>
               )}
               <button

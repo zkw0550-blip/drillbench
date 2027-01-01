@@ -246,4 +246,84 @@ test.describe('DrillBench E2E smoke tests', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('supports eye-care themes, full-surface option swipe, flashcards mode, and confusable concept drill', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto('/#/practice');
+    await expect(page.getByText('顺序 / 专项 / 随机刷题')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: /开始刷题/ }).first().click();
+    await expect(page.getByRole('button', { name: '调节字号与行距' })).toBeVisible({ timeout: 10_000 });
+
+    // R. Eye-Care Warm Paper & Warm Night themes auto-disable cyber overdrive
+    await page.getByRole('button', { name: '调节字号与行距' }).click();
+    await page.getByRole('button', { name: '暖纸', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'sepia');
+    await expect(page.locator('html')).toHaveAttribute('data-cyber', 'off');
+    await page.getByRole('button', { name: '暖夜', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'night-warm');
+    await expect(page.locator('html')).toHaveAttribute('data-cyber', 'off');
+    await page.getByRole('button', { name: '调节字号与行距' }).click();
+
+    // Full-surface tablet swipe directly on Option A button advances question
+    const optionA = page.getByRole('button', { name: /^A\s/ }).first();
+    await expect(optionA).toBeVisible();
+    await expect(page.getByRole('button', { name: '打开答题卡抽屉' })).toContainText('1/');
+    await optionA.evaluate((el) => {
+      const mkTouch = (x: number, y: number) =>
+        new Touch({
+          identifier: 1,
+          target: el,
+          clientX: x,
+          clientY: y,
+          pageX: x,
+          pageY: y,
+        });
+      const tStart = mkTouch(340, 420);
+      const tMove = mkTouch(220, 424);
+      const tEnd = mkTouch(180, 426);
+      el.dispatchEvent(
+        new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [tStart], targetTouches: [tStart], changedTouches: [tStart] }),
+      );
+      el.dispatchEvent(
+        new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [tMove], targetTouches: [tMove], changedTouches: [tMove] }),
+      );
+      el.dispatchEvent(
+        new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [tEnd] }),
+      );
+    });
+    await expect(page.getByRole('button', { name: '打开答题卡抽屉' })).toContainText('2/');
+
+    // M. Knowledge Flashcards Mode in RecitePage
+    await page.goto('/#/recite');
+    await expect(page.getByRole('button', { name: '知识点卡片' })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: '知识点卡片' }).click();
+    const card = page.getByTestId('flashcard-surface');
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('正面 · 问题');
+    await card.click();
+    await expect(card).toContainText('背面 · 核心要点');
+    await expect(card).toContainText('核心结论 / 正确答案');
+    await page.getByRole('button', { name: /记住了（标熟）/ }).click();
+    await expect(page.getByText(/已标熟\s*1\s*\//)).toBeVisible();
+
+    // P. Confusable Concept Targeted Drill in WrongBookPage
+    await page.goto('/#/wrong');
+    await expect(page.getByText('智能错题本')).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: /易混淆对照卡/ }).click();
+    await page.getByPlaceholder(/概念 A/).fill('二分查找');
+    await page.getByPlaceholder(/概念 B/).fill('顺序查找');
+    await page.getByPlaceholder(/核心区分要点/).fill('有序折半 O(log n) vs 线性遍历 O(n)');
+    await page.getByRole('button', { name: '保存对照卡' }).click();
+    await expect(page.getByText('易混概念专项辨析训练')).toBeVisible();
+    await expect(page.getByRole('button', { name: /开始易混专项练习 \([1-9]\d*\)/ })).toBeVisible();
+    await page.getByRole('button', { name: /开始易混专项练习/ }).click();
+    await expect(page.getByText('易混概念专项辨析')).toBeVisible({ timeout: 10_000 });
+
+    expect(errors).toEqual([]);
+  });
 });

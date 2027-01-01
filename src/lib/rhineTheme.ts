@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  AppTheme,
   BootSplashMode,
   BootSplashStyle,
   CyberIntensity,
@@ -8,6 +9,69 @@ import type {
 } from '../types';
 
 export const BOOT_SPLASH_SESSION_KEY = 'drillbench_boot_played_v1';
+
+export interface RhineThemeModeMeta {
+  id: AppTheme;
+  label: string;
+  short: string;
+  description: string;
+  isDark: boolean;
+  eyeCare: boolean;
+  themeColor: string;
+}
+
+export const RHINE_THEME_MODES: RhineThemeModeMeta[] = [
+  {
+    id: 'light',
+    label: '实验室白',
+    short: '白',
+    description: '高清晰明亮实验室白底',
+    isDark: false,
+    eyeCare: false,
+    themeColor: '#f4f4f0',
+  },
+  {
+    id: 'sepia',
+    label: '护眼暖纸',
+    short: '暖纸',
+    description: '低对比度羊皮纸色，长时间刷题护眼',
+    isDark: false,
+    eyeCare: true,
+    themeColor: '#f3ecdc',
+  },
+  {
+    id: 'night-warm',
+    label: '暖夜护眼',
+    short: '暖夜',
+    description: '低蓝光暖炭黑夜读，睡前柔和不刺眼',
+    isDark: true,
+    eyeCare: true,
+    themeColor: '#171512',
+  },
+  {
+    id: 'dark',
+    label: '孤星暗室',
+    short: '暗室',
+    description: '经典深空高对比暗色终端',
+    isDark: true,
+    eyeCare: false,
+    themeColor: '#0d0f12',
+  },
+];
+
+const VALID_THEMES = new Set<AppTheme>(['light', 'dark', 'sepia', 'night-warm']);
+
+export function isValidAppTheme(val: unknown): val is AppTheme {
+  return typeof val === 'string' && VALID_THEMES.has(val as AppTheme);
+}
+
+export function getThemeColorMeta(theme: AppTheme): string {
+  return RHINE_THEME_MODES.find((m) => m.id === theme)?.themeColor ?? '#f4f4f0';
+}
+
+export function isEyeCareTheme(theme: AppTheme): boolean {
+  return theme === 'sepia' || theme === 'night-warm';
+}
 
 export interface RhineAccentPreset {
   id: RhineAccentId;

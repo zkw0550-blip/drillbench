@@ -157,8 +157,101 @@ function stripCoreTerm(term: string): string {
   return term.replace(/[（(].*?[）)]/g, '').trim().toLowerCase();
 }
 
+export function extractSearchTerms(term: string): string[] {
+  const cleaned = stripCoreTerm(term);
+  if (!cleaned) return [];
+  return Array.from(
+    new Set(
+      cleaned
+        .split(/[/、,，|;；]|\bvs\.?\b/i)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2),
+    ),
+  );
+}
+
 function normalizePairKey(termA: string, termB: string): string {
   return `${termA.trim().toLowerCase()}||${termB.trim().toLowerCase()}`;
+}
+
+function buildQuestionHaystack(
+  q: Pick<Question, 'stem' | 'options' | 'explanation' | 'tags'>,
+): string {
+  return [
+    q.stem,
+    ...q.options.map((o) => o.text),
+    q.explanation,
+    ...q.tags,
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+export function findQuestionsForConfusionPair(
+  pair: Pick<ConfusionPair, 'id' | 'termA' | 'termB' | 'questionIds'>,
+  questions: Question[],
+): Question[] {
+  const explicitSet = new Set(pair.questionIds ?? []);
+  const terms = [
+    ...extractSearchTerms(pair.termA),
+    ...extractSearchTerms(pair.termB),
+  ];
+  const pairKey = normalizePairKey(pair.termA, pair.termB);
+  const builtin = BUILTIN_CONFUSION_PAIRS.find(
+    (bp) => bp.id === pair.id || normalizePairKey(bp.termA, bp.termB) === pairKey,
+  );
+
+  const explicitMatches: Question[] = [];
+  const keywordMatches: Question[] = [];
+
+  for (const q of questions) {
+    if (explicitSet.has(q.id)) {
+      explicitMatches.push(q);
+      continue;
+    }
+    const haystack = buildQuestionHaystack(q);
+    let matched = false;
+    for (const t of terms) {
+      if (haystack.includes(t)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched && builtin) {
+      let hitCount = 0;
+      let hasStrongHit = false;
+      for (const kw of builtin.keywords) {
+        const k = kw.toLowerCase();
+        if (haystack.includes(k)) {
+          hitCount += 1;
+          if (k.length >= 4) hasStrongHit = true;
+        }
+      }
+      if (hitCount >= 2 || hasStrongHit) matched = true;
+    }
+    if (matched) keywordMatches.push(q);
+  }
+
+  return [...explicitMatches, ...keywordMatches];
+}
+
+export function findQuestionsForConfusionPairs(
+  pairs: Array<Pick<ConfusionPair, 'id' | 'termA' | 'termB' | 'questionIds'>>,
+  questions: Question[],
+): { questionIds: string[]; perPairCount: Record<string, number> } {
+  const union = new Set<string>();
+  const perPairCount: Record<string, number> = {};
+  for (const pair of pairs) {
+    const matched = findQuestionsForConfusionPair(pair, questions);
+    perPairCount[pair.id] = matched.length;
+    for (const q of matched) {
+      union.add(q.id);
+    }
+  }
+  return {
+    questionIds: Array.from(union),
+    perPairCount,
+  };
 }
 
 export function matchConfusionPairsForQuestion(
@@ -167,14 +260,7 @@ export function matchConfusionPairsForQuestion(
   maxResults = 2,
 ): MatchedConfusionCard[] {
   if (maxResults <= 0) return [];
-  const haystack = [
-    question.stem,
-    ...question.options.map((o) => o.text),
-    question.explanation,
-    ...question.tags,
-  ]
-    .join(' ')
-    .toLowerCase();
+  const haystack = buildQuestionHaystack(question);
 
   const results: MatchedConfusionCard[] = [];
   const seenKeys = new Set<string>();

@@ -659,6 +659,7 @@ export const ExamPage: React.FC = () => {
               total={paper.length}
               mode="exam"
               cyberMode={settings.cyberPracticeMode}
+              swipeEnabled={settings.swipeNavEnabled && !paused && !confirmSubmitOpen}
               selectedAnswer={currentSelected}
               flagged={flagged.has(currentItem.question.id)}
               onToggleFlag={() =>

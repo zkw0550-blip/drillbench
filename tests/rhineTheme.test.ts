@@ -5,11 +5,14 @@ import {
   BOOT_SPLASH_SESSION_KEY,
   BOOT_SPLASH_STYLES,
   DEFAULT_RHINE_APPEARANCE,
+  getThemeColorMeta,
+  isValidAppTheme,
   markBootSplashPlayed,
   normalizeThemeSettings,
   resetAppearancePatch,
   RHINE_ACCENT_PRESETS,
   RHINE_BG_PATTERNS,
+  RHINE_THEME_MODES,
   shouldPlayBootSplash,
 } from '../src/lib/rhineTheme';
 
@@ -43,6 +46,12 @@ describe('rhineTheme', () => {
     ]);
     expect(BOOT_SPLASH_MODES.map((m) => m.id)).toEqual(['session', 'always', 'off']);
     expect(BOOT_SPLASH_STYLES.map((s) => s.id)).toEqual(['mobius', 'rhine-os']);
+    expect(RHINE_THEME_MODES.map((m) => m.id)).toEqual(['light', 'sepia', 'night-warm', 'dark']);
+    expect(isValidAppTheme('sepia')).toBe(true);
+    expect(isValidAppTheme('night-warm')).toBe(true);
+    expect(isValidAppTheme('neon')).toBe(false);
+    expect(getThemeColorMeta('sepia')).toBe('#f3ecdc');
+    expect(getThemeColorMeta('night-warm')).toBe('#171512');
   });
 
   it('normalizes valid theme settings and falls back safely for invalid values', () => {

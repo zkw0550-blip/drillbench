@@ -18,16 +18,24 @@
       (function () {
         try {
           var theme = localStorage.getItem('drillbench_theme');
-          document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
           var raw = localStorage.getItem('drillbench_settings');
           var accent = 'orange';
+          var parsedTheme = null;
           if (raw) {
             var parsed = JSON.parse(raw);
+            if (parsed && ['light', 'dark', 'sepia', 'night-warm'].indexOf(parsed.theme) !== -1) {
+              parsedTheme = parsed.theme;
+            }
             if (parsed && ['orange', 'amber', 'teal', 'blue', 'emerald'].indexOf(parsed.accentColor) !== -1) {
               accent = parsed.accentColor;
             }
           }
+          var validTheme = ['light', 'dark', 'sepia', 'night-warm'].indexOf(theme) !== -1 ? theme : (parsedTheme || 'light');
+          document.documentElement.dataset.theme = validTheme;
           document.documentElement.dataset.accent = accent;
+          var colorMap = { light: '#f4f4f0', dark: '#0d0f12', sepia: '#f3ecdc', 'night-warm': '#171512' };
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', colorMap[validTheme] || '#f4f4f0');
         } catch (e) {
           document.documentElement.dataset.theme = 'light';
           document.documentElement.dataset.accent = 'orange';

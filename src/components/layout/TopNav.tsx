@@ -5,12 +5,14 @@ import {
   BrainCircuit,
   Cpu,
   Database,
+  Eye,
   FileUp,
   History,
   Keyboard,
   LayoutDashboard,
   Menu,
   Moon,
+  MoonStar,
   PenLine,
   Search,
   Settings,
@@ -342,15 +344,31 @@ export const TopNav: React.FC = () => {
             <SlidersHorizontal size={15} />
           </button>
 
-          {/* Theme toggle */}
+          {/* Theme toggle (cycles light -> sepia -> night-warm -> dark) */}
           <button
             type="button"
             onClick={toggleTheme}
             className="flex h-8 w-8 items-center justify-center rounded-[3px] border transition-colors hover:bg-[var(--bg-hover)]"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-            title={settings.theme === 'dark' ? '切换莱茵洁净白主题' : '切换孤星暗室主题'}
+            title={
+              settings.theme === 'light'
+                ? '当前：实验室白（点击切换护眼暖纸）'
+                : settings.theme === 'sepia'
+                  ? '当前：护眼暖纸（点击切换暖夜护眼）'
+                  : settings.theme === 'night-warm'
+                    ? '当前：暖夜护眼（点击切换孤星暗室）'
+                    : '当前：孤星暗室（点击切换实验室白）'
+            }
           >
-            {settings.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            {settings.theme === 'light' ? (
+              <Sun size={15} />
+            ) : settings.theme === 'sepia' ? (
+              <Eye size={15} />
+            ) : settings.theme === 'night-warm' ? (
+              <MoonStar size={15} />
+            ) : (
+              <Moon size={15} />
+            )}
           </button>
 
           {/* Settings */}
